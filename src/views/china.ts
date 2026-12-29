@@ -160,7 +160,9 @@ export async function chinaSkills(
     );
   }
   const skills = learned
-    ? course.skills.map((group) => group.filter((s) => s.finishedLevels > 0))
+    ? course.skills.map((group) =>
+        group.filter((s) => s.finishedLevels !== null && s.finishedLevels > 0),
+      )
     : course.skills;
   const scope = learned
     ? 'Current course · reported finishedLevels > 0'
@@ -181,7 +183,7 @@ export async function chinaSkills(
           .flat()
           .map(
             (s) =>
-              `- ${plainText(s.name)} — finished levels ${s.finishedLevels}, levels ${s.levels}, finished lessons ${s.finishedLessons}`,
+              `- ${plainText(s.name)} — finished levels ${s.finishedLevels ?? 'unknown'}, levels ${s.levels}, finished lessons ${s.finishedLessons ?? 'unknown'}`,
           ),
       ].join('\n'),
   };

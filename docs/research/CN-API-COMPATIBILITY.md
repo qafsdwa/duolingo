@@ -161,3 +161,7 @@ A separate coordinator used the authorized account in its owner-only local crede
 | `/2023-05-23/users/{id}?fields=id,username,currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}` | 200 headers, body deadline | No verified JSON; do not equate status with support. |
 
 `learned-lexemes` is POST in upstream and appears to be a query, but independent research has not established actual CN business side-effect semantics from a normal browser request. No live POST performed, no sessions created, no account mutation. Do not implement an exposed tool on this evidence alone. Keep path, Section/Unit, learned words and TTS unsupported pending reliable evidence. Stage B may implement only demonstrated data: current-course skills and count/level semantics, bounded supplied XP history with coverage metadata, and currency balances; optional catalogue/streak expansion only with validated fields. Separate mock tests and real MCP acceptance are still required.
+
+### Full-response contract refinement (2026-12-30)
+
+The 2017 current-course skill read initially failed strict live-tool validation despite sample-shape HTTP 200. A bounded second diagnostic confirmed both identity fields and full-response types; actual `finishedLevels` and `finishedLessons` are integer-or-null, not always integer. The null counts mean unknown, not zero, mastery or completion. `levels` remained integer. No raw values retained. This is a contract observation; tool acceptance requires a separate live MCP call.

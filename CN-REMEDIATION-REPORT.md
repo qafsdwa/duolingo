@@ -105,3 +105,7 @@ rejection to INVALID_FIELDS. None proves the origin of the failure or the
 wire encoding. Only Dot should perform real diagnostics and independent
 acceptance. No endpoint, mask or schema was relaxed. P3 global pagination
 and calendar range features remain out of scope.
+
+## Coordinator follow-up: real CN nullable skill counters
+
+2026-12-30, isolated candidate `71dcaa3` returned a machine-readable `INVALID_FIELDS` for the current-course and learned-skills reads; language listing and progress passed. A single bounded, authenticated, fixed-China-origin GET of the upstream 2017 profile field mask returned HTTP 200 with matching identity and no challenge envelope. Structural checks across returned skill objects established that `finishedLevels` and `finishedLessons` can be integer **or null**, while `levels` is integer. No response values, titles, identities or credentials were retained. This explains why checking only a sample of objects was insufficient. The coordinator reproduced the prior schema failure with a synthetic null-counter fixture, then accepted exactly the observed nullability for the two counters. Unknown stays JSON null and renders as `unknown`; a null finished-level count is never classified as learned. Missing fields, negative counts and other wrong types still fail closed. Live MCP re-verification follows independently.

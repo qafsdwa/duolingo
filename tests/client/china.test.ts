@@ -517,3 +517,32 @@ async function withClient(run: (client: Client) => Promise<void>) {
     await server.close();
   }
 }
+
+it('preserves reported null skill counts as unknown and does not infer learned status', async () => {
+  const unknown = {
+    ...skill,
+    id: 'pending',
+    finishedLevels: null,
+    finishedLessons: null,
+  };
+  payload = {
+    ...identity,
+    currentCourse: { ...currentCourse, skills: [[skill, unknown]] },
+  };
+  expect(
+    JSON.parse(
+      await query('current_course_skills', { response_format: 'json' }),
+    ),
+  ).toMatchObject({ skills: [[skill, unknown]] });
+  expect(await query('current_course_skills')).toContain(
+    'finished levels unknown',
+  );
+  expect(
+    JSON.parse(
+      await query('learned_skills', {
+        language_abbr: 'en',
+        response_format: 'json',
+      }),
+    ),
+  ).toMatchObject({ skills: [[skill]] });
+});

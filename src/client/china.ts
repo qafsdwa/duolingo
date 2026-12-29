@@ -51,8 +51,8 @@ const health = z.object({
 const skill = z.object({
   id: text,
   name: text,
-  finishedLevels: count,
-  finishedLessons: count,
+  finishedLevels: count.nullable(),
+  finishedLessons: count.nullable(),
   levels: count,
 });
 const current = z.object({
