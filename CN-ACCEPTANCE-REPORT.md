@@ -22,3 +22,9 @@
 3. 认证、重定向、限流、挑战、超时或契约异常均停止验收。无真实 POST、切课、会话、购买或其他写操作。
 
 本工作树的共享 Git 元数据位于沙箱可写范围外，未安装钩子或创建提交。mise 不在 PATH，直接调用项目本地二进制。未执行 Qlty、Docker 或发布流程。
+
+## Coordinator acceptance after remediation (2026-12-30)
+
+Candidate `71dcaa3` independently passed 368 unit tests, 100% statement/branch/function/line coverage, 7/7 offline CLI/MCP groups, TypeScript, lint, format and build. A subsequent isolated live MCP run returned `INVALID_FIELDS` for both skills calls, while languages and language progress passed. A bounded authenticated legacy profile GET with identity matched and no challenge verified two nullable counters, as recorded in the compatibility matrix. A synthetic test reproduced the old failure and turned green with the narrow nullable-field repair. `d887dfd` independently passed **369/369** unit tests, all four 100% coverage thresholds, 7/7 offline groups, lint, format, typecheck and build. Missing or arbitrary malformed values remain invalid; null means unknown.
+
+Using only the authorized, owner-only local credential config, the coordinator then started a separate candidate MCP stdio process, discovered 11 tools with read-only annotations, and invoked all 11 individually with four seconds between requests. **11/11 live tools passed semantic JSON validation**: current course skills (null handled), learned skills (strictly positive reported levels), calendar (observed dates only), currencies, user info, courses, languages, language progress, streak, daily XP (observed XP and unknown actual total), and health. No raw account data or tokens were retained; no account mutation, cross-region requests, or service replacement. The old stable 7-tool ChatGPT plugin remains running. Final independent candidate re-review and upgraded ChatGPT discovery/call acceptance are pending.
