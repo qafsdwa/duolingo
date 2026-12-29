@@ -163,6 +163,12 @@ export default defineConfig(
     },
   },
 
+  // Standalone Node transport preload is JavaScript, outside the TS project.
+  {
+    files: ['tests/server/offline-http.mjs'],
+    extends: [tseslint.configs.disableTypeChecked],
+  },
+
   // ── Prettier config (disables conflicting ESLint formatting rules) ──────────
   prettierConfig,
 );

@@ -74,6 +74,7 @@ export function buildProgram(options: CliOptions = {}): Command {
     .description(
       'Read your Duolingo data: profile, streak, XP, courses, topics, words and more,\n' +
         'and switch your active course.\n' +
+        'DUOLINGO_REGION=cn limits commands to user, courses, languages, progress, streak, xp and health.\n' +
         'Credentials: DUOLINGO_USERNAME and DUOLINGO_JWT, from the environment or\n' +
         '~/.config/duolingo/config (KEY=VALUE, mode 0600).',
     )

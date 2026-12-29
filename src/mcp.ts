@@ -9,6 +9,8 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { parseRegion } from './client/duolingo.js';
+import { registerChinaTools } from './tools/china.js';
 import { registerAccountTools } from './tools/account.js';
 import { registerLanguageTools } from './tools/language.js';
 import { version } from './version.js';
@@ -27,26 +29,32 @@ export const THIRD_PARTY_TEXT_NOTICE =
 
 /** Create the MCP server with all Duolingo tools registered. */
 export function createServer(): McpServer {
+  const cn = parseRegion(process.env.DUOLINGO_REGION) === 'cn';
   const server = new McpServer(
     {
       name: 'duolingo_mcp',
       version,
     },
     {
-      instructions:
-        'This server provides access to Duolingo learning data via the unofficial ' +
-        'Duolingo API. You can query user profiles, streak information, language ' +
-        'progress, topics, words, TTS audio, and more. ' +
-        'Authentication requires DUOLINGO_USERNAME and DUOLINGO_JWT environment variables. ' +
-        'To get your JWT token: log in to Duolingo in a browser, open the developer ' +
-        'console, and run: ' +
-        "document.cookie.match(new RegExp('(^| )jwt_token=([^;]+)'))[0].slice(11) " +
-        THIRD_PARTY_TEXT_NOTICE,
+      instructions: cn
+        ? 'Read-only Duolingo CN learning data for the authenticated account only. ' +
+          THIRD_PARTY_TEXT_NOTICE
+        : 'This server provides access to Duolingo learning data via the unofficial ' +
+          'Duolingo API. You can query user profiles, streak information, language ' +
+          'progress, topics, words, TTS audio, and more. ' +
+          'Authentication requires DUOLINGO_USERNAME and DUOLINGO_JWT environment variables. ' +
+          'To get your JWT token: log in to Duolingo in a browser, open the developer ' +
+          'console, and run: ' +
+          "document.cookie.match(new RegExp('(^| )jwt_token=([^;]+)'))[0].slice(11) " +
+          THIRD_PARTY_TEXT_NOTICE,
     },
   );
 
-  registerAccountTools(server);
-  registerLanguageTools(server);
+  if (cn) registerChinaTools(server);
+  else {
+    registerAccountTools(server);
+    registerLanguageTools(server);
+  }
   return server;
 }
 

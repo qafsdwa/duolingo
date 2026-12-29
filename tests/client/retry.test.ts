@@ -139,19 +139,21 @@ describe('DuolingoClient retries', () => {
     const get = vi.fn().mockRejectedValue(httpError(500));
     const result = clientWith({ get }).getShopItems();
     const assertion = expect(result).rejects.toThrow(
-      new DuolingoClientError('Duolingo API error 500: ""'),
+      new DuolingoClientError('Duolingo API error 500.'),
     );
     await vi.runAllTimersAsync();
     await assertion;
     expect(get).toHaveBeenCalledTimes(3);
   });
 
-  it('throws a network error unchanged after the last attempt', async () => {
+  it('sanitizes the network error after the last attempt', async () => {
     vi.useFakeTimers();
     const err = networkError();
     const get = vi.fn().mockRejectedValue(err);
     const result = clientWith({ get }).getShopItems();
-    const assertion = expect(result).rejects.toBe(err);
+    const assertion = expect(result).rejects.toThrow(
+      new DuolingoClientError('Network error or request timeout.'),
+    );
     await vi.runAllTimersAsync();
     await assertion;
     expect(get).toHaveBeenCalledTimes(3);

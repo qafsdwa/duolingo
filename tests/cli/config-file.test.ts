@@ -17,7 +17,12 @@ import {
   loadConfigFile,
 } from '../../src/cli/config-file.js';
 
-const KEYS = ['DUOLINGO_USERNAME', 'DUOLINGO_JWT', 'NODE_OPTIONS_TEST'];
+const KEYS = [
+  'DUOLINGO_USERNAME',
+  'DUOLINGO_JWT',
+  'DUOLINGO_REGION',
+  'NODE_OPTIONS_TEST',
+];
 
 describe('loadConfigFile', () => {
   let dir: string;
@@ -65,6 +70,7 @@ describe('loadConfigFile', () => {
         '',
         '  DUOLINGO_USERNAME = first  ',
         'DUOLINGO_JWT=a=b=c',
+        'DUOLINGO_REGION=cn',
         '=no-key',
         'no equals sign',
       ].join('\n'),
@@ -74,6 +80,7 @@ describe('loadConfigFile', () => {
 
     expect(process.env.DUOLINGO_USERNAME).toBe('first');
     expect(process.env.DUOLINGO_JWT).toBe('a=b=c');
+    expect(process.env.DUOLINGO_REGION).toBe('cn');
     expect(stderr).not.toHaveBeenCalled();
   });
 
@@ -94,15 +101,23 @@ describe('loadConfigFile', () => {
 
   it('does not override existing environment variables', () => {
     process.env.DUOLINGO_USERNAME = 'from-env';
-    loadConfigFile(writeConfig('DUOLINGO_USERNAME=from-file'));
+    process.env.DUOLINGO_REGION = 'global';
+    loadConfigFile(
+      writeConfig('DUOLINGO_USERNAME=from-file\nDUOLINGO_REGION=cn'),
+    );
+    expect(process.env.DUOLINGO_REGION).toBe('global');
     expect(process.env.DUOLINGO_USERNAME).toBe('from-env');
   });
 
   it.skipIf(process.platform === 'win32')(
     'refuses a file other users can read',
     () => {
-      const path = writeConfig('DUOLINGO_JWT=secret', 0o644);
+      const path = writeConfig(
+        'DUOLINGO_JWT=secret\nDUOLINGO_REGION=cn',
+        0o644,
+      );
       loadConfigFile(path);
+      expect(process.env.DUOLINGO_REGION).toBeUndefined();
       expect(process.env.DUOLINGO_JWT).toBeUndefined();
       expect(warnings()).toContain('other users can access it (mode 644)');
       expect(warnings()).toContain(`chmod 0600 "${path}"`);

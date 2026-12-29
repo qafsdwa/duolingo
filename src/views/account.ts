@@ -2,6 +2,7 @@
  * Account views: languages, courses, shop, health and currencies.
  */
 
+import { chinaCourses, chinaHealth, chinaLanguages } from './china.js';
 import { getClient } from '../client/duolingo.js';
 import { plainText, resolveUserId, titleCase, type View } from './view.js';
 
@@ -15,6 +16,7 @@ export async function languagesView(opts: {
   username?: string;
 }): Promise<View> {
   const client = getClient();
+  if (client.cn) return chinaLanguages(client.cn, opts.username);
   const userId = await resolveUserId(client, opts.username);
   const v2 = await client.getUserDataV2(userId);
   // Language courses only (not math/chess/music). Without a learning
@@ -50,6 +52,7 @@ const SUBJECT_LABELS: Record<string, string> = {
 
 export async function coursesView(opts: { username?: string }): Promise<View> {
   const client = getClient();
+  if (client.cn) return chinaCourses(client.cn, opts.username);
   const userId = await resolveUserId(client, opts.username);
   const v2 = await client.getUserDataV2(userId);
   const courses = v2.courses;
@@ -129,7 +132,9 @@ function yesNo(value: boolean): string {
 }
 
 export async function healthView(): Promise<View> {
-  const health = await getClient().getHealth();
+  const client = getClient();
+  if (client.cn) return chinaHealth(client.cn);
+  const health = await client.getHealth();
 
   return {
     data: health,

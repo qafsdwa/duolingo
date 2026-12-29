@@ -33,7 +33,7 @@ export class DuolingoCaptchaError extends DuolingoClientError {
   constructor() {
     super(
       'Request was blocked by Duolingo CAPTCHA. ' +
-        'Try refreshing your JWT token by logging in again at duolingo.com.',
+        'Try refreshing your JWT token by logging in again in your selected region.',
     );
     this.name = 'DuolingoCaptchaError';
   }
@@ -59,28 +59,30 @@ export function httpStatus(err: unknown): number | undefined {
   return axios.isAxiosError(err) ? err.response?.status : undefined;
 }
 
-/**
- * Map a failed GET request to the matching client error. Errors without an
- * HTTP response, such as network errors, are returned unchanged.
- */
-export function toRequestError(err: unknown, url: string): unknown {
-  if (!axios.isAxiosError(err) || !err.response) return err;
-  const status = err.response.status;
-  const body = err.response.data as Record<string, unknown>;
-
-  if (status === 403 && body.blockScript != null) {
+// Never propagate Axios objects, request URLs, response bodies or headers.
+export function toRequestError(err: unknown): DuolingoClientError {
+  if (err instanceof DuolingoClientError) return err;
+  const status = httpStatus(err);
+  if (status === undefined) {
+    return new DuolingoClientError('Network error or request timeout.');
+  }
+  if (status >= 300 && status < 400) {
+    return new DuolingoClientError('Duolingo redirect refused.');
+  }
+  if (
+    status === 403 &&
+    axios.isAxiosError<{ blockScript?: unknown } | null | undefined>(err) &&
+    err.response?.data?.blockScript != null
+  ) {
     return new DuolingoCaptchaError();
   }
   if (status === 401 || status === 403) {
     return new DuolingoAuthError(
-      'Authentication failed. Your JWT token may have expired. ' +
-        `Extract a new one from your browser: ${JWT_HINT}`,
+      'Authentication failed. Check your region and JWT.',
     );
   }
   if (status === 404) {
-    return new DuolingoNotFoundError(`Resource not found: ${url}`);
+    return new DuolingoNotFoundError('Duolingo resource not found.');
   }
-  return new DuolingoClientError(
-    `Duolingo API error ${status}: ${JSON.stringify(body)}`,
-  );
+  return new DuolingoClientError(`Duolingo API error ${status}.`);
 }

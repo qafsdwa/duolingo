@@ -26,6 +26,12 @@
       },
       "environmentVariables": [
         {
+          "name": "DUOLINGO_REGION",
+          "description": "global (default) or cn (self-only, read-only, requires a CN-compatible build)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
           "name": "DUOLINGO_USERNAME",
           "description": "Duolingo username",
           "isRequired": true,

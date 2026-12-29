@@ -13,8 +13,8 @@ API.
 
 Credentials:
 
-- The CLI and the MCP server read `DUOLINGO_USERNAME` and `DUOLINGO_JWT` from
-  the environment. The `duolingo` binary, `duolingo mcp` included, also reads
+- The CLI and the MCP server read `DUOLINGO_USERNAME`, `DUOLINGO_JWT` and
+  optional `DUOLINGO_REGION` from the environment. The `duolingo` binary, `duolingo mcp` included, also reads
   `~/.config/duolingo/config` (`KEY=VALUE` lines) and applies its entries only
   where the environment does not set them. It refuses to read the file when
   other users can access it, so give it mode `0600`. The SDK takes the
@@ -22,13 +22,20 @@ Credentials:
 - The JWT is the session token of your Duolingo account. Whoever has it can
   use your account until the session ends. Keep it out of shell history,
   version control and shared configuration.
-- The client sends the JWT as bearer token to `https://www.duolingo.com` and
-  to no other host. It never writes credentials to disk.
+- The only API origins are `https://www.duolingo.com` (default `global`) and
+  `https://www.duolingo.cn` (explicit `cn`). The client sends the bearer token
+  only to the selected site, never follows redirects and never saves the token.
+  Set the region and credentials together. Environment overrides are per key.
+  The client cannot tell which site issued a token before contacting it.
+- CN uses the numeric JWT subject only to construct a profile path. The
+  provider authenticates the token. The client also checks the returned ID
+  and username on every read. CN cannot query other accounts, create practice
+  sessions or switch courses. Transport errors omit bodies and request details.
 - The requests carry the User-Agent of a desktop browser.
 - In the Docker MCP Toolkit, the credentials are secrets of Docker Desktop that
   the gateway passes to the container as environment variables.
 
-What it reads and changes:
+What the international profile reads and changes:
 
 - Most tools and commands only read: profile, streak, XP, courses, topics,
   words, friends, leaderboard, shop, health and currencies.

@@ -3,6 +3,7 @@
  * and audio URLs.
  */
 
+import { chinaProgress } from './china.js';
 import { getClient, type DuolingoClient } from '../client/duolingo.js';
 import type { DuolingoLanguageData, DuolingoSkill } from '../client/types.js';
 import {
@@ -68,6 +69,7 @@ export async function languageProgressView(opts: {
 }): Promise<View> {
   const { language_abbr } = opts;
   const client = getClient();
+  if (client.cn) return chinaProgress(client.cn, language_abbr);
   const langData = languageData(await client.getUserData(), language_abbr);
   if (!langData) {
     return missingLanguage(

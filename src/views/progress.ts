@@ -2,6 +2,7 @@
  * Progress views: streak, daily XP, streak goal and activity calendar.
  */
 
+import { chinaDailyXp, chinaStreak } from './china.js';
 import { getClient } from '../client/duolingo.js';
 import type { View } from './view.js';
 
@@ -9,6 +10,8 @@ export async function streakInfoView(opts: {
   username?: string;
 }): Promise<View> {
   const client = getClient();
+
+  if (client.cn) return chinaStreak(client.cn, opts.username);
 
   // Fetch legacy user data (has daily_goal) and v2 data (has streak details)
   let userId: number;
@@ -61,6 +64,7 @@ export async function streakInfoView(opts: {
 
 export async function dailyXpProgressView(): Promise<View> {
   const client = getClient();
+  if (client.cn) return chinaDailyXp(client.cn);
   const userData = await client.getUserData();
   const dailyData = await client.getUserDataById(userData.id, [
     'xpGoal',

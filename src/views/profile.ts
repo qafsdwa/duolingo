@@ -2,6 +2,7 @@
  * Profile views: user info and settings.
  */
 
+import { chinaUser } from './china.js';
 import { getClient } from '../client/duolingo.js';
 import type { DuolingoUserData } from '../client/types.js';
 import { bullet, nonEmpty, plainText, titleCase, type View } from './view.js';
@@ -54,7 +55,9 @@ function userInfoMarkdown(info: ReturnType<typeof userInfo>): string {
 }
 
 export async function userInfoView(opts: { username?: string }): Promise<View> {
-  const info = userInfo(await getClient().getUserData(opts.username));
+  const client = getClient();
+  if (client.cn) return chinaUser(client.cn, opts.username);
+  const info = userInfo(await client.getUserData(opts.username));
   return { data: info, markdown: () => userInfoMarkdown(info) };
 }
 

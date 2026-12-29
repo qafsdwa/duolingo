@@ -2,7 +2,7 @@
  * Config file loader for the Duolingo CLI.
  *
  * Reads ~/.config/duolingo/config (or the path given) and applies its
- * DUOLINGO_USERNAME and DUOLINGO_JWT entries to process.env, but only when
+ * credential and region entries to process.env, but only when
  * the variable is not already set. Environment variables always take
  * precedence. Other keys are ignored with a warning, so the file cannot
  * change the behaviour of Node or of child processes (e.g. NODE_OPTIONS).
@@ -11,6 +11,7 @@
  *   # comment
  *   DUOLINGO_USERNAME=your_username
  *   DUOLINGO_JWT=your_jwt
+ *   DUOLINGO_REGION=global
  *
  * The file holds secrets, so it is only read when nobody but its owner can
  * access it (e.g. mode 0600).
@@ -29,7 +30,11 @@ function warn(message: string): void {
 }
 
 /** The only keys the CLI reads from the config file. */
-const KNOWN_KEYS = new Set(['DUOLINGO_USERNAME', 'DUOLINGO_JWT']);
+const KNOWN_KEYS = new Set([
+  'DUOLINGO_USERNAME',
+  'DUOLINGO_JWT',
+  'DUOLINGO_REGION',
+]);
 
 /**
  * Load the config file and apply entries to process.env.

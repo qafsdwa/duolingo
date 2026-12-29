@@ -43,6 +43,31 @@ Duolingo library dependency.
 
 ---
 
+## China region in this fork
+
+Use a **local build of this branch** for China. The upstream npm package and
+Docker tags below describe the international release. Set `DUOLINGO_REGION=cn`
+together with the matching CN username and JWT in the environment or the
+owner-only config file. Keep the token out of command arguments. After building,
+run one of these commands from the repository root.
+
+```sh
+DUOLINGO_REGION=cn node dist/cli.js user
+DUOLINGO_REGION=cn node dist/cli.js courses
+DUOLINGO_REGION=cn node dist/cli.js mcp
+```
+
+The default is `global` (`https://www.duolingo.com`). Only `cn` selects
+`https://www.duolingo.cn`. Other values fail. Use credentials for the selected
+site. There is no automatic region detection or fallback.
+
+CN supports the signed-in account only. The seven read-only commands are
+`user`, `courses`, `languages`, `progress <abbr>`, `streak`, `xp` and `health`.
+The MCP server advertises only their matching tools. CN fields differ from
+the international results. See [CN compatibility](CN-COMPATIBILITY.md) for
+the field requirements, unsupported features and offline verification status.
+The instructions and tool tables below describe the international default.
+
 ## Getting Your JWT Token
 
 The CLI, the MCP server and the library all require a Duolingo JWT token for authentication.
@@ -79,10 +104,11 @@ arm64), no Node.js needed. See [With Docker](#with-docker).
 
 ### Credentials
 
-The CLI reads `DUOLINGO_USERNAME` and `DUOLINGO_JWT` from the environment. You
-can also put them in `~/.config/duolingo/config`:
+The CLI reads `DUOLINGO_USERNAME`, `DUOLINGO_JWT` and optional
+`DUOLINGO_REGION` from the environment. You can also put them in `~/.config/duolingo/config`:
 
 ```bash
+umask 077
 mkdir -p ~/.config/duolingo
 cat > ~/.config/duolingo/config <<'EOF'
 DUOLINGO_USERNAME=your_username
@@ -396,9 +422,12 @@ console.log(`Hearts: ${health.hearts}/${health.maxHearts}`);
 
 ### API Reference
 
-#### `new DuolingoClient(username, jwt)`
+#### `new DuolingoClient(username, jwt, region?)`
 
-Creates a new client instance. Results are cached per instance.
+The constructor defaults to `'global'` and caches international profile data
+per instance. For CN, pass `'cn'` and read through `client.cn` as described
+in [CN compatibility](CN-COMPATIBILITY.md). The environment-based `getClient()`
+reads `DUOLINGO_REGION`. The SDK does not load the CLI config file.
 
 ```typescript
 const client = new DuolingoClient('your_username', 'your_jwt_token');

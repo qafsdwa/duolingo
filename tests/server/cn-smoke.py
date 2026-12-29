@@ -1,0 +1,181 @@
+"""Run from the repo root after build. Requires only Python's standard library."""
+
+import base64
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import tempfile
+import unittest
+
+
+def token(sub):
+    payload = base64.urlsafe_b64encode(json.dumps({"sub": sub}).encode())
+    return "fixture." + payload.decode().rstrip("=") + ".signature"
+
+
+class OfflineSmoke(unittest.TestCase):
+    command = ["node", "--import", "./tests/server/offline-http.mjs", "dist/cli.js"]
+
+    def setUp(self):
+        home = tempfile.TemporaryDirectory(dir="node_modules")
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name).resolve()
+        self.env = dict(
+            HOME=str(self.home), USERPROFILE=str(self.home), PATH=os.environ["PATH"],
+            DUOLINGO_USERNAME="fixture", DUOLINGO_JWT=token("42"), DUOLINGO_REGION="cn",
+        )
+
+    def safe(self, text):
+        for marker in ["bearer", "authorization", "fixture.", "signature"]:
+            self.assertFalse(marker in text.lower(), "credential in output")
+
+    def cli(self, *args, status=0, count=1, **changes):
+        env = dict(self.env, EXPECT_REQUESTS=str(count), **changes)
+        result = subprocess.run(
+            [*self.command, *args], env=env, capture_output=True, text=True, timeout=12
+        )
+        self.safe(result.stdout + result.stderr)
+        self.assertEqual(result.returncode, status, result.stderr)
+        if status:
+            self.assertEqual(result.stdout, "")
+            return result.stderr
+        return result.stdout
+
+    def test_cli(self):
+        user = json.loads(self.cli("user", DUOLINGO_JWT=token(42)))
+        self.assertEqual(user["currentCourseId"], "course-a")
+        self.assertEqual(user["totalXp"], 120)
+        self.assertEqual(json.loads(self.cli("health")), {
+            "hearts": 0, "maxHearts": 5, "healthEnabled": False,
+        })
+        self.assertIn("0 XP", self.cli("-f", "markdown", "progress", "en"))
+
+    def test_global_and_config(self):
+        del self.env["DUOLINGO_REGION"]
+        self.assertIn("Fixture", self.cli("user", SCENARIO="global"))
+        config = self.home / ".config" / "duolingo" / "config"
+        config.parent.mkdir(parents=True)
+        config.write_text("DUOLINGO_REGION=cn\n")
+        config.chmod(0o600)
+        self.assertIn("currentCourseId", self.cli("user"))
+        self.assertIn("Fixture", self.cli("user", DUOLINGO_REGION="global", SCENARIO="global"))
+        config.chmod(0o644)
+        del self.env["DUOLINGO_JWT"]
+        self.assertIn("refusing", self.cli("user", status=1, count=0))
+
+    def test_zero_requests(self):
+        def reject(*args, **changes):
+            return self.cli(*args, status=1, count=0, **changes)
+
+        for region in ["", "https://redirect.invalid", "CN"]:
+            self.assertIn("REGION", reject("user", DUOLINGO_REGION=region))
+        for bad in ["malformed", "a.b.c", "a.bm90anNvbg.c"]:
+            self.assertIn("subject", reject("user", DUOLINGO_JWT=bad))
+        for sub in [None, 0, -1, 0.5, "04", "1/2", True, "9007199254740992"]:
+            self.assertIn("subject", reject("user", DUOLINGO_JWT=token(sub)))
+        self.assertIn("authenticated user", reject("user", "-u", "other"))
+        for args in [("topics", "en"), ("known-words", "en"), ("friends",)]:
+            self.assertIn("unsupported", reject(*args))
+
+    def test_field_errors(self):
+        for args, scenario, expected in [
+            (["progress", "en"], "no-xp", "course XP"),
+            (["progress", "fr"], "", "No matching"),
+            (["languages"], "no-language", "course language"),
+            (["xp"], "milliseconds", "xpGains"),
+            (["streak"], "missing", "streak"),
+            (["courses"], "missing", "courses"),
+            (["health"], "bad-hearts", "health"),
+        ]:
+            with self.subTest(args=args):
+                self.assertIn(expected, self.cli(*args, SCENARIO=scenario, status=1))
+
+    def test_failures(self):
+        for scenario, message in [
+            ("no-id", "identity"), ("no-name", "identity"), ("html", "identity"),
+            ("wrong-id", "identity"), ("wrong-name", "identity"), ("missing", "health"),
+            ("redirect", "redirect"), ("global-redirect", "redirect"),
+            ("unauthorized", "Authentication"), ("failure", "503"), ("timeout", "timeout"),
+        ]:
+            with self.subTest(scenario=scenario):
+                legacy = scenario == "global-redirect"
+                response = self.cli(
+                    "user" if legacy else "health", SCENARIO=scenario, status=1,
+                    count=3 if scenario in {"failure", "timeout"} else 1,
+                    DUOLINGO_REGION="global" if legacy else "cn",
+                )
+                self.assertIn(message, response)
+
+    def test_global_stdio(self):
+        del self.env["DUOLINGO_REGION"]
+        self.run_stdio(False)
+
+    def test_cn_stdio(self):
+        self.run_stdio(True)
+
+    def run_stdio(self, cn):
+        with subprocess.Popen(
+            [*self.command, "mcp"], env=dict(self.env, EXPECT_REQUESTS="7" if cn else "0"),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True,
+        ) as server:
+            def send(method, params, number=None):
+                request = dict(jsonrpc="2.0", method=method, params=params)
+                if number is not None:
+                    request["id"] = number
+                server.stdin.write(json.dumps(request) + "\n")
+                server.stdin.flush()
+                if number is not None:
+                    self.assertTrue(select.select([server.stdout], [], [], 8)[0])
+                    line = server.stdout.readline()
+                    self.safe(line)
+                    reply = json.loads(line)
+                    self.assertEqual(reply["id"], number)
+                    return reply["result"]
+
+            def call(name, **params):
+                text = send("tools/call", {
+                    "name": "duolingo_get_" + name,
+                    "arguments": dict(response_format="json", **params),
+                }, 3)["content"][0]["text"]
+                return text if text.startswith("Error:") else json.loads(text)
+
+            try:
+                send("initialize", dict(
+                    protocolVersion="2025-06-18", capabilities={},
+                    clientInfo=dict(name="offline", version="1"),
+                ), 1)
+                send("notifications/initialized", {})
+                tools = send("tools/list", {}, 2)["tools"]
+                if not cn:
+                    self.assertEqual(len(tools), 21)
+                    self.assertEqual([t["name"] for t in tools if not t["annotations"]["readOnlyHint"]],
+                                     ["duolingo_switch_course"])
+                    return
+                self.assertEqual(len(tools), 7)
+                self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))
+                self.assertEqual(call("user_info")["totalXp"], 120)
+                self.assertEqual(len(call("courses")["courses"]), 2)
+                self.assertEqual(len(call("languages")), 1)
+                self.assertEqual(call("language_progress", language_abbr="en")[0]["xp"], 0)
+                self.assertEqual(call("health")["hearts"], 0)
+                self.assertEqual(call("streak_info")["site_streak"], 0)
+                self.assertEqual(call("daily_xp_progress")["xp_today"], 7)
+                self.assertIn("authenticated user", call("health", username="other"))
+            finally:
+                server.stdin.close()
+                try:
+                    server.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    raise
+                stderr = server.stderr.read()
+                self.safe(stderr)
+                self.assertEqual(stderr, "")
+                self.assertEqual(server.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

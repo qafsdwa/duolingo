@@ -563,11 +563,11 @@ describe('DuolingoClient', () => {
         ]),
       );
       await expect(client.getUserData()).rejects.toThrow(
-        new DuolingoClientError('Duolingo API error 500: {"error":"boom"}'),
+        new DuolingoClientError('Duolingo API error 500.'),
       );
     });
 
-    it('re-throws errors without a response', async () => {
+    it('sanitizes errors without a response', async () => {
       const client = makeClientWithMockHttp(new Map());
       await expect(client.getUserData()).rejects.toThrow('Network error');
     });
@@ -1174,7 +1174,7 @@ describe('DuolingoClient', () => {
       );
     });
 
-    it('re-throws errors without a response', async () => {
+    it('sanitizes errors without a response', async () => {
       const client = makeClientWithMockHttp(new Map());
       await expect(client.getGlobalPracticeSession('fr', 'en')).rejects.toThrow(
         'Network error',

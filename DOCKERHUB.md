@@ -101,10 +101,20 @@ the repository has a server definition,
 which keeps the credentials as secrets in Docker Desktop. The steps to add it
 are in the [README](https://github.com/udondan/duolingo#docker-mcp-toolkit).
 
+### Region selection in the CN fork
+
+For a local image built from the CN branch, pass `-e DUOLINGO_REGION=cn` with
+credentials for [Duolingo China](https://www.duolingo.cn). Do not use CN
+credentials with the published international image. The CN server exposes
+only the signed-in user's `user`, `courses`, `languages`, `progress`, `streak`,
+`xp` and `health` queries. Course switching and practice sessions are disabled.
+The full tool table below describes the international default.
+
 ### Variables
 
 | Variable            |                                       |
 | ------------------- | ------------------------------------- |
+| `DUOLINGO_REGION`   | Optional `global` (default) or `cn` in the fork |
 | `DUOLINGO_USERNAME` | Your Duolingo username                |
 | `DUOLINGO_JWT`      | Your JWT token, see Credentials above |
 

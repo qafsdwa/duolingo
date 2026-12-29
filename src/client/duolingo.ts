@@ -21,6 +21,7 @@ import {
   type VoiceUrlDictionary,
 } from './tts.js';
 import { findCourse, isSameCourse } from './courses.js';
+import { ChinaProfile } from './china.js';
 import { withRetries } from './retry.js';
 import type {
   DuolingoCourse,
@@ -49,10 +50,17 @@ const USER_AGENT =
 
 const BASE_URL = 'https://www.duolingo.com';
 
+export function parseRegion(value: unknown): 'global' | 'cn' {
+  if (value === undefined || value === 'global') return 'global';
+  if (value === 'cn') return 'cn';
+  throw new DuolingoClientError('DUOLINGO_REGION must be global or cn.');
+}
+
 export class DuolingoClient {
-  private readonly http: AxiosInstance;
+  private readonly http?: AxiosInstance;
   private readonly username: string;
-  private readonly jwt: string;
+  /** Available instead of international methods when region is cn. */
+  readonly cn?: ChinaProfile;
 
   /** Cache of user data keyed by username. */
   private readonly userDataCache = new Map<string, DuolingoUserData>();
@@ -72,17 +80,39 @@ export class DuolingoClient {
   /** Voice URL dictionary: lang → word → Set<url> */
   private voiceUrlDict = new Map<string, VoiceUrlDictionary>();
 
-  constructor(username: string, jwt: string) {
+  constructor(
+    username: string,
+    jwt: string,
+    region: 'global' | 'cn' = 'global',
+  ) {
     this.username = username;
-    this.jwt = jwt;
-
-    this.http = axios.create({
+    const cn = parseRegion(region) === 'cn';
+    const http = axios.create({
+      adapter: 'http',
+      maxRedirects: 0,
+      timeout: 10_000,
+      ...(cn && { proxy: false }),
       headers: {
         Authorization: `Bearer ${jwt}`,
-        'User-Agent': USER_AGENT,
+        'User-Agent': cn
+          ? 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0'
+          : USER_AGENT,
         'Content-Type': 'application/json',
+        ...(cn && {
+          Accept: 'application/json; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest',
+        }),
       },
     });
+    if (cn) this.cn = new ChinaProfile(http, username, jwt);
+    else this.http = http;
+  }
+
+  private international(): AxiosInstance {
+    if (!this.http) {
+      throw new DuolingoClientError('This operation is unsupported in CN.');
+    }
+    return this.http;
   }
 
   // ---------------------------------------------------------------------------
@@ -373,10 +403,13 @@ export class DuolingoClient {
 
     let resp: AxiosResponse<DuolingoSessionResponse>;
     try {
-      resp = await this.http.post<DuolingoSessionResponse>(url, data);
+      resp = await this.international().post<DuolingoSessionResponse>(
+        url,
+        data,
+      );
     } catch (err) {
       const status = httpStatus(err);
-      if (status === undefined) throw err;
+      if (status === undefined) throw toRequestError(err);
       // Surface auth errors so callers know credentials are invalid
       if (status === 401 || status === 403) {
         throw new DuolingoAuthError(
@@ -435,6 +468,7 @@ export class DuolingoClient {
   private async loadVoiceUrlDictionary(
     langAbbr: string,
   ): Promise<VoiceUrlDictionary> {
+    this.international();
     let langDict = this.voiceUrlDict.get(langAbbr);
     if (langDict === undefined) {
       langDict = new Map();
@@ -605,19 +639,19 @@ export class DuolingoClient {
 
   private async makePostRequest<T>(url: string, body: unknown): Promise<T> {
     try {
-      const resp = await this.http.post<T>(url, body);
+      const resp = await this.international().post<T>(url, body);
       return resp.data;
     } catch (err) {
-      throw toRequestError(err, url);
+      throw toRequestError(err);
     }
   }
 
   private async makePatchRequest<T>(url: string, body: unknown): Promise<T> {
     try {
-      const resp = await this.http.patch<T>(url, body);
+      const resp = await this.international().patch<T>(url, body);
       return resp.data;
     } catch (err) {
-      throw toRequestError(err, url);
+      throw toRequestError(err);
     }
   }
 
@@ -628,10 +662,13 @@ export class DuolingoClient {
    */
   private async makeRequest<T>(url: string): Promise<T> {
     try {
-      const resp = await withRetries(() => this.http.get<T>(url));
+      const http = this.international();
+      const resp = await withRetries(() =>
+        http.get<T>(url, { signal: AbortSignal.timeout(10_000) }),
+      );
       return resp.data;
     } catch (err) {
-      throw toRequestError(err, url);
+      throw toRequestError(err);
     }
   }
 }
@@ -653,10 +690,11 @@ let _client: DuolingoClient | null = null;
 
 /**
  * Get or create the singleton DuolingoClient.
- * Reads DUOLINGO_USERNAME and DUOLINGO_JWT from environment variables.
+ * Reads DUOLINGO_USERNAME, DUOLINGO_JWT and optional DUOLINGO_REGION.
  */
 export function getClient(): DuolingoClient {
-  if (_client) return _client;
+  const region = parseRegion(process.env.DUOLINGO_REGION);
+  if (_client && Boolean(_client.cn) === (region === 'cn')) return _client;
 
   const username = process.env.DUOLINGO_USERNAME;
   const jwt = process.env.DUOLINGO_JWT;
@@ -674,7 +712,7 @@ export function getClient(): DuolingoClient {
     );
   }
 
-  _client = new DuolingoClient(username, jwt);
+  _client = new DuolingoClient(username, jwt, region);
   return _client;
 }
 
