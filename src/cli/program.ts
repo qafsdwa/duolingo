@@ -30,6 +30,7 @@ import {
 } from '../views/progress.js';
 import { friendsView, leaderboardView } from '../views/social.js';
 import {
+  currentCourseSkillsView,
   audioUrlView,
   knownWordsView,
   languageDetailsView,
@@ -74,7 +75,7 @@ export function buildProgram(options: CliOptions = {}): Command {
     .description(
       'Read your Duolingo data: profile, streak, XP, courses, topics, words and more,\n' +
         'and switch your active course.\n' +
-        'DUOLINGO_REGION=cn limits commands to user, courses, languages, progress, streak, xp and health.\n' +
+        'DUOLINGO_REGION=cn limits commands to user, courses, languages, progress, streak, xp, health, currencies, calendar, current-course-skills and learned-skills.\n' +
         'Credentials: DUOLINGO_USERNAME and DUOLINGO_JWT, from the environment or\n' +
         '~/.config/duolingo/config (KEY=VALUE, mode 0600).',
     )
@@ -165,8 +166,18 @@ export function buildProgram(options: CliOptions = {}): Command {
     .action(() => show(friendsView));
 
   program
+    .command('current-course-skills')
+    .description(
+      'CN only: grouped skill names and reported counts for the current course',
+    )
+    .addOption(usernameOption())
+    .action((opts: UserOpts) => show(() => currentCourseSkillsView(opts)));
+
+  program
     .command('calendar')
-    .description('Recent activity of the current course, newest first')
+    .description(
+      'Recent activity, newest first (CN: XP sample only, missing days unknown)',
+    )
     .addOption(usernameOption())
     .action((opts: UserOpts) => show(() => calendarView(opts)));
 
@@ -241,7 +252,11 @@ export function buildProgram(options: CliOptions = {}): Command {
     (opts: LanguageQuery) => Promise<View>,
   ][] = [
     ['known-words', 'Words learned', knownWordsView],
-    ['learned-skills', 'Learned skills in learning order', learnedSkillsView],
+    [
+      'learned-skills',
+      'Learned skills (CN: current course, finishedLevels > 0)',
+      learnedSkillsView,
+    ],
   ];
   for (const [name, description, view] of languageQueries) {
     program

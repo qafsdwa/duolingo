@@ -505,3 +505,39 @@ describe('MCP Server: tool execution via wire protocol', () => {
     expect(text).toContain('duolingo_get_topics');
   });
 });
+
+it('discovers only CN reads and rejects extra routing inputs', async () => {
+  vi.stubEnv('DUOLINGO_REGION', 'cn');
+  const { client, cleanup } = await createMcpPair();
+  try {
+    const { tools } = await client.listTools();
+    expect(tools).toHaveLength(11);
+    for (const name of [
+      'calendar',
+      'currencies',
+      'current_course_skills',
+      'learned_skills',
+    ]) {
+      expect(tools).toContainEqual(
+        expect.objectContaining({
+          name: 'duolingo_get_' + name,
+          annotations: expect.objectContaining({
+            readOnlyHint: true,
+            destructiveHint: false,
+          }),
+        }),
+      );
+    }
+    expect(
+      (
+        await client.callTool({
+          name: 'duolingo_get_calendar',
+          arguments: { url: 'https://example.invalid' },
+        })
+      ).isError,
+    ).toBe(true);
+  } finally {
+    await cleanup();
+    vi.unstubAllEnvs();
+  }
+});

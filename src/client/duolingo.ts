@@ -99,6 +99,7 @@ export class DuolingoClient {
           : USER_AGENT,
         'Content-Type': 'application/json',
         ...(cn && {
+          Origin: 'https://www.duolingo.cn',
           Accept: 'application/json; charset=UTF-8',
           'X-Requested-With': 'XMLHttpRequest',
         }),
@@ -656,7 +657,7 @@ export class DuolingoClient {
   }
 
   /**
-   * GET a URL. Transient failures (429, 5xx, connection resets) are retried
+   * GET a URL. Transient failures (selected 5xx, connection resets) are retried
    * a few times; the last error is thrown as it would be without retries.
    * POST and PATCH are not retried, as they may not be idempotent.
    */
@@ -687,6 +688,7 @@ function deleteUsername(cache: Map<string, unknown>, username: string): void {
 // ---------------------------------------------------------------------------
 
 let _client: DuolingoClient | null = null;
+let credentials: { username: string; jwt: string } | undefined;
 
 /**
  * Get or create the singleton DuolingoClient.
@@ -694,7 +696,6 @@ let _client: DuolingoClient | null = null;
  */
 export function getClient(): DuolingoClient {
   const region = parseRegion(process.env.DUOLINGO_REGION);
-  if (_client && Boolean(_client.cn) === (region === 'cn')) return _client;
 
   const username = process.env.DUOLINGO_USERNAME;
   const jwt = process.env.DUOLINGO_JWT;
@@ -712,7 +713,14 @@ export function getClient(): DuolingoClient {
     );
   }
 
+  if (_client && credentials?.jwt === jwt) {
+    if (Boolean(_client.cn) !== (region === 'cn')) {
+      throw new DuolingoAuthError('Cannot reuse the same JWT across regions.');
+    }
+    if (credentials.username === username) return _client;
+  }
   _client = new DuolingoClient(username, jwt, region);
+  credentials = { username, jwt };
   return _client;
 }
 
@@ -721,4 +729,5 @@ export function getClient(): DuolingoClient {
  */
 export function resetClient(): void {
   _client = null;
+  credentials = undefined;
 }

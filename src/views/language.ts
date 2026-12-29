@@ -3,7 +3,8 @@
  * and audio URLs.
  */
 
-import { chinaProgress } from './china.js';
+import { DuolingoClientError } from '../client/errors.js';
+import { chinaSkills, chinaProgress } from './china.js';
 import { getClient, type DuolingoClient } from '../client/duolingo.js';
 import type { DuolingoLanguageData, DuolingoSkill } from '../client/types.js';
 import {
@@ -249,7 +250,17 @@ export async function knownWordsView(opts: LanguageQuery): Promise<View> {
   };
 }
 
+export async function currentCourseSkillsView(opts: {
+  username?: string;
+}): Promise<View> {
+  const { cn } = getClient();
+  if (!cn) throw new DuolingoClientError('Current course skills require CN.');
+  return chinaSkills(cn, opts.username);
+}
+
 export async function learnedSkillsView(opts: LanguageQuery): Promise<View> {
+  const { cn } = getClient();
+  if (cn) return chinaSkills(cn, opts.username, opts.language_abbr);
   const langData = await loadLanguage(opts);
   if (isView(langData)) return langData;
 

@@ -26,13 +26,16 @@ function networkError(code = 'ECONNRESET') {
 }
 
 describe('isTransientError', () => {
-  it.each([429, 500, 502, 503, 504])('retries status %i', (status) => {
+  it.each([500, 502, 503, 504])('retries status %i', (status) => {
     expect(isTransientError(httpError(status))).toBe(true);
   });
 
-  it.each([400, 401, 403, 404, 501])('does not retry status %i', (status) => {
-    expect(isTransientError(httpError(status))).toBe(false);
-  });
+  it.each([429, 400, 401, 403, 404, 501])(
+    'does not retry status %i',
+    (status) => {
+      expect(isTransientError(httpError(status))).toBe(false);
+    },
+  );
 
   it('retries errors without a response', () => {
     expect(isTransientError(networkError())).toBe(true);
@@ -61,9 +64,9 @@ describe('retryDelayMs', () => {
     );
   });
 
-  it('caps Retry-After', () => {
+  it('preserves a server delay beyond the wait budget', () => {
     expect(retryDelayMs(httpError(503, { 'retry-after': '120' }), 1000)).toBe(
-      5000,
+      120000,
     );
   });
 
@@ -83,7 +86,12 @@ describe('retryDelayMs', () => {
       'retry-after': 'Wed, 16 Dec 2026 11:00:00 GMT',
     });
     expect(retryDelayMs(past, 1000)).toBe(0);
-    expect(retryDelayMs(httpError(503, { 'retry-after': '-1' }), 1000)).toBe(0);
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    for (const value of ['-1', '1.5', 'invalid GMT']) {
+      expect(retryDelayMs(httpError(503, { 'retry-after': value }), 1000)).toBe(
+        1000,
+      );
+    }
   });
 
   it('ignores a missing or invalid Retry-After', () => {
@@ -157,6 +165,18 @@ describe('DuolingoClient retries', () => {
     await vi.runAllTimersAsync();
     await assertion;
     expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    httpError(429),
+    httpError(503, { 'retry-after': '6' }),
+    networkError('ERR_CANCELED'),
+  ])('stops on throttling, excessive wait or cancellation', async (err) => {
+    const get = vi.fn().mockRejectedValue(err);
+    await expect(clientWith({ get }).getShopItems()).rejects.toThrow(
+      DuolingoClientError,
+    );
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   it('does not retry 401 or 404', async () => {

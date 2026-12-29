@@ -20,7 +20,27 @@ const course = {
 };
 const now = Math.floor(Date.now() / 1000);
 const midnight = now - ((now + 28800) % 86400);
+const skillsMask =
+  'currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}';
 const fixtures = {
+  [skillsMask]: {
+    currentCourse: {
+      learningLanguage: 'en',
+      fromLanguage: 'zh',
+      skills: [
+        [
+          {
+            id: 's',
+            name: 'Sample',
+            finishedLevels: 1,
+            finishedLessons: 2,
+            levels: 3,
+          },
+        ],
+      ],
+    },
+  },
+  'gems,lingots': { gems: 0, lingots: 4 },
   'currentCourseId,learningLanguage,fromLanguage,totalXp': {
     currentCourseId: course.id,
     learningLanguage: 'en',
@@ -66,12 +86,16 @@ https.request = (options, respond) => {
   if (SCENARIO?.startsWith('global')) {
     if (hostname !== 'www.duolingo.com' || path !== '/users/fixture') fail();
   } else {
-    const prefix = '/2023-05-23/users/42?fields=id,username,';
-    const fields = path.slice(prefix.length);
+    const version = decodeURIComponent(path).endsWith(skillsMask)
+      ? '2017-06-30'
+      : '2023-05-23';
+    const prefix = `/${version}/users/42?fields=id,username,`;
+    const fields = decodeURIComponent(path.slice(prefix.length));
     if (
       hostname !== 'www.duolingo.cn' ||
       !path.startsWith(prefix) ||
       !Object.hasOwn(fixtures, fields) ||
+      headers.Origin !== 'https://www.duolingo.cn' ||
       headers.Accept !== 'application/json; charset=UTF-8' ||
       headers['X-Requested-With'] !== 'XMLHttpRequest' ||
       !headers['User-Agent'].includes('Firefox/')
@@ -86,6 +110,7 @@ https.request = (options, respond) => {
       if (SCENARIO === 'timeout') return;
       const statusCode =
         {
+          throttled: 429,
           redirect: 302,
           'global-redirect': 307,
           unauthorized: 401,

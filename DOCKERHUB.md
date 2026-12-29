@@ -107,7 +107,10 @@ For a local image built from the CN branch, pass `-e DUOLINGO_REGION=cn` with
 credentials for [Duolingo China](https://www.duolingo.cn). Do not use CN
 credentials with the published international image. The CN server exposes
 only the signed-in user's `user`, `courses`, `languages`, `progress`, `streak`,
-`xp` and `health` queries. Course switching and practice sessions are disabled.
+`xp`, `health`, `currencies`, `current-course-skills`, `learned-skills <abbr>`
+and `calendar` queries. Skills show current-course counts only. Learned means
+at least one finished level. Calendar shows returned XP by UTC+08:00 day,
+with no guaranteed range or course and unknown gaps. Course switching and practice sessions are disabled.
 The full tool table below describes the international default.
 
 ### Variables

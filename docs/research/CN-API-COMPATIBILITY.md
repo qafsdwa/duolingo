@@ -19,7 +19,9 @@ C 的关键差异见 [客户端](../../src/client/duolingo.ts)、[CN 校验](../
 
 ## 21 个工具与命令
 
-每行的请求代号按下节展开为 SDK、域、方法、参数、响应和副作用。箭头表示冷缓存依赖，方括号表示条件分支。U 的 `L` 默认指本人，`I` 表示未传用户名走 L、显式用户名走 N。CN 的 V 行只走最后一列的单次逻辑读取，完全跳过 U 链。其余 14 个在 CN MCP 未注册，共享 CLI 仍列出，国际 HTTP 在 CN 被拒绝。
+每行的请求代号按下节展开为 SDK、域、方法、参数、响应和副作用。箭头表示冷缓存依赖，方括号表示条件分支。U 的 `L` 默认指本人，`I` 表示未传用户名走 L、显式用户名走 N。CN 的 V 行只走最后一列的单次逻辑读取，完全跳过 U 链。阶段 A 时其余 14 个在 CN MCP 未注册，共享 CLI 仍列出，国际 HTTP 在 CN 被拒绝。
+
+阶段 B 更新（B 为离线模拟通过，真实 MCP 待 Dot 验收）。沿用 10 个上游名称，另增 `duolingo_get_current_course_skills` / `current-course-skills`，使用文末 Dot 确认的 2017 身份掩码，保留语言对、技能分组和原始计数。其余阶段 A 分析为历史记录。见[迁移报告](../../CN-MIGRATION-REPORT.md)。
 
 | # | MCP | duolingo 子命令 | U 调用链与输出 | CN 等级、范围 |
 | --- | --- | --- | --- | --- |
@@ -31,17 +33,17 @@ C 的关键差异见 [客户端](../../src/client/duolingo.ts)、[CN 校验](../
 | 06 | `duolingo_get_courses` | `courses [-u name]` | I → R，全部已注册课程数组 | V C2 课程和可选当前 ID |
 | 07 | `duolingo_switch_course` | `switch-course <abbr> [--from code]` | L → R → W，返回选中课程，改变账户 | ? 禁 |
 | 08 | `duolingo_get_friends` | `friends` | L → F，关注列表及累计 XP | ? 涉及他人 |
-| 09 | `duolingo_get_calendar` | `calendar [-u name]` | L 顶层 calendar，按 datetime 降序 | T 旧依赖，历史 ? |
+| 09 | `duolingo_get_calendar` | `calendar [-u name]` | L 顶层 calendar，按 datetime 降序 | B C4 本次 XP 样本按 UTC+08 分日，非旧日历，缺日未知 |
 | 10 | `duolingo_get_leaderboard` | `leaderboard [--unit week/month]` | L → F，本地排序，默认 week | ? 周期语义不足 |
-| 11 | `duolingo_get_shop_items` | `shop` | B，JSON 数组，文本按 type 分组 | ? 只涉及目录 |
+| 11 | `duolingo_get_shop_items` | `shop` | B，JSON 数组，文本按 type 分组 | 暂缓，目录未确认币种、购买状态及身份绑定 |
 | 12 | `duolingo_get_health` | `health` | L → H，心数、恢复和资格 | V C5 |
-| 13 | `duolingo_get_currencies` | `currencies` | L → G，两种余额 | ? |
+| 13 | `duolingo_get_currencies` | `currencies` | L → G，两种余额 | B 2023 本人双整数余额 |
 | 14 | `duolingo_get_streak_goal` | `streak-goal` | L → A，目标及里程碑 | ? |
 | 15 | `duolingo_get_language_details` | `language <name> [-u name]` | L，languages 按 language_string 精确匹配，等级、分数、连续及学习状态 | T 原语义，C2 可部分派生 |
 | 16 | `duolingo_get_language_progress` | `progress <abbr>` | L → [R 或 K]，等级、分数、流利度、技能数 | V C2 分课程 XP，扩展 ? |
-| 17 | `duolingo_get_topics` | `topics <abbr> [-u name] [--filter kind]` | L → [R 或 K]，按条件筛标题后排序 | ? K 优先 |
+| 17 | `duolingo_get_topics` | `topics <abbr> [-u name] [--filter kind]` | L → [R 或 K]，按条件筛标题后排序 | 暂缓，缺掌握及复习依据 |
 | 18 | `duolingo_get_known_words` | `known-words <abbr> [-u name]` | L → [R 或 K]，旧已学词为空时本人再尝试 K → Q，文本去重排序 | ? Q 暂缓 |
-| 19 | `duolingo_get_learned_skills` | `learned-skills <abbr> [-u name]` | L → [R 或 K]，已学技能对象按依赖序 | ? K 优先 |
+| 19 | `duolingo_get_learned_skills` | `learned-skills <abbr> [-u name]` | L → [R 或 K]，已学技能对象按依赖序 | B 2017 当前课程，finishedLevels > 0，保留响应顺序 |
 | 20 | `duolingo_get_language_voices` | `voices [abbr]` | L → S，提取并缓存声线名 | ? 禁创建会话 |
 | 21 | `duolingo_get_audio_url` | `audio-url <word> [abbr] [--voice name] [--no-random]` | L → [S] → URL，本地拼接 | ? 默认分支禁，静态分支缺依据 |
 

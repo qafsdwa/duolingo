@@ -1,6 +1,6 @@
 # China profile compatibility
 
-Local fork of @udondan/duolingo 3.1.2 on `feat/cn-modern-api`, based on
+Local fork of @udondan/duolingo 3.1.2 on `feat/cn-full-api`, based on
 `3ad6bd1`. The upstream copyright and MIT license remain in [LICENSE](LICENSE).
 This work has not been published. Use the compiled checkout for CN.
 
@@ -9,33 +9,30 @@ This work has not been published. Use the compiled checkout for CN.
 Set `DUOLINGO_REGION=cn` alongside the matching `DUOLINGO_USERNAME` and
 `DUOLINGO_JWT`. The CLI and `mcp` accept these three keys in the environment or
 in `~/.config/duolingo/config` as one `KEY=VALUE` per line. Use mode `0600`.
-On POSIX the loader refuses group or other access. Environment values win per
-key. Keep the three settings together to avoid mixing accounts or sites.
+On POSIX the loader refuses group or other access. Environment values win. A different region override skips file credentials. Keep the three settings together to avoid mixing accounts or sites.
 Restart the server after changing settings.
 
 | Selection | Destination | Behavior |
 | --- | --- | --- |
 | Unset or `global` | `https://www.duolingo.com` | International client and 21 MCP tools, including the existing course switch |
-| `cn` | `https://www.duolingo.cn` | Seven self-only read tools, no international fallback |
+| `cn` | `https://www.duolingo.cn` | Eleven self-only read tools, no international fallback |
 | Any other value, including empty | None | Configuration error |
 
 After a local build, use `node dist/cli.js user` to read the profile and
 `node dist/cli.js mcp` for stdio. The MCP client must start this build with the
 CN settings. Published upstream binaries and images have no such guarantee.
 The SDK constructor accepts `new DuolingoClient(username, jwt, 'cn')`.
-Use its `cn` property for `user()`, `courses()`, `streak()`, `dailyXp()` and
-`health()`. These return validated profile fields. CLI and MCP views also
+Use its `cn` property for `user()`, `courses()`, `streak()`, `dailyXp()`,
+`currentCourseSkills()`, `currencies()` and `health()`. These return validated profile fields. CLI and MCP views also
 filter courses and summarize daily gains. International SDK methods that need
 HTTP reject in CN. The SDK singleton reads the environment only.
 
 ## Evidence and field contract
 
-The supplied observation covers an authenticated GET to
-`/2023-05-23/users/<numeric-id>?fields=id,username,health` returning HTTP 200
-with matching identity. The unauthenticated request returned 401 and the
-legacy username read hung. No live request was made during implementation.
-The additional field masks and shapes below are **synthetic test assumptions**
-based on the upstream client. Their availability on CN remains unverified.
+Stage B follows only the [Dot observations](docs/research/CN-API-COMPATIBILITY.md)
+for new contracts. See [migration](CN-MIGRATION-REPORT.md) and
+[offline acceptance](CN-ACCEPTANCE-REPORT.md). Live acceptance is pending.
+The original seven commands remain available.
 
 Each read requests `id,username` followed by the listed fields. A positive,
 safe integer JWT `sub` or its canonical decimal string selects the path.
@@ -53,6 +50,18 @@ regard to case. Another requested username is refused before HTTP.
 | `streak` | `duolingo_get_streak_info` | `streak` | Current days as `site_streak`. No inferred extension status |
 | `xp` | `duolingo_get_daily_xp_progress` | `xpGoal,xpGains` | `xp_goal`, `xp_today` and `gains_today` from Unix seconds, UTC+08:00 midnight through now |
 | `health` | `duolingo_get_health` | `health` | Requires numeric `hearts` and `maxHearts`. JSON preserves reported flags and refill times |
+| `current-course-skills` | `duolingo_get_current_course_skills` | 2017 currentCourse mask below | Reported language pair and grouped skill records, including zero counts |
+| `learned-skills <abbr>` | `duolingo_get_learned_skills` | Same 2017 mask | Exact current target code only. Keeps groups and rows with finishedLevels > 0 |
+| `calendar` | `duolingo_get_calendar` | `xpGoal,xpGains` | Returned sample only, newest observed date first, UTC+08:00. Missing dates unknown |
+| `currencies` | `duolingo_get_currencies` | `gems,lingots` | Both nonnegative integer balances required. No purchase or conversion |
+
+The two skills commands use `/2017-06-30/users/{id}` with
+`currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}`.
+All other reads use `/2023-05-23/users/{id}`. Skill groups preserve server
+order without asserting chronology, vocabulary, mastery or path hierarchy.
+Calendar shares the daily XP request, excludes future seconds and counts
+repeated rows separately. First and last observed dates are null for empty
+samples. This is account data with no legacy calendar or course guarantee.
 
 Unknown fields are dropped. Required fields that are missing or malformed
 produce errors. Optional fields are omitted when absent. Zero and false are
@@ -61,8 +70,8 @@ an explicit language course. Daily XP counts only supplied gains. It assumes
 a China calendar day and cannot establish whether the server supplied a full
 day of activity. A gain does not establish that a lesson was completed.
 
-Other profiles, settings, language details by name, topics, words, skills,
-social lists, calendar, shop, currencies, streak goals, voice discovery, audio
+Other profiles, settings, language details by name, topics, words,
+social lists, shop, streak goals, voice discovery, audio
 and course switching are unavailable in CN. The shared CLI still lists the
 international commands. Unsupported reads return an error. CN registers no
 MCP tool for them and has no session, course-switch or XP submission path.
@@ -70,13 +79,13 @@ MCP tool for them and has no session, course-switch or XP submission path.
 ## Source changes
 
 - `src/client/china.ts` validates the subject, identity and per-query Zod
-  schemas. Each read fetches a fresh snapshot.
+  schemas. Concurrent identical reads share one in-flight request per instance.
 - `src/client/duolingo.ts` selects one fixed profile and keeps the international
   transport unavailable in CN. The Node HTTP adapter disables redirects for
   both profiles. CN disables Axios proxy discovery and uses JSON, XHR and
   Firefox-style request headers. GET attempts have a 10-second timeout and
   abort deadline. The existing retry helper permits at most three attempts
-  for transient failures, with waits capped at five seconds each.
+  for transient failures, stopping on cancellation, 429 or a requested wait above five seconds.
 - `src/client/errors.ts` strips transport details, response bodies and URLs
   from request errors. International network and HTTP diagnostics therefore
   change even though international endpoints and commands remain available.
@@ -87,7 +96,7 @@ MCP tool for them and has no session, course-switch or XP submission path.
 - README, security notes, Docker Hub text and both server descriptors document
   selection. Package versions, dependency declarations and lockfile are unchanged.
 
-## Offline verification and checkpoint
+## Historical baseline verification (318fbff)
 
 Node 26.15.1 ran the following from the repository root. Runtime dependencies,
 TypeScript and Node types were installed offline with npm using
@@ -119,7 +128,7 @@ request count without printing credentials. All seven groups passed.
 | `test_global_stdio` | All 21 international tools and the existing write annotation, without invoking the write tool |
 | `test_zero_requests` | Invalid region, malformed token, unsafe subjects, other user, topics, known words and friends |
 
-## Independent acceptance
+## Historical baseline independent acceptance
 
 On the same checkout, a separate acceptance pass recovered the upstream pinned
 Bun 1.5.0 toolchain and installed the lockfile with lifecycle scripts disabled.

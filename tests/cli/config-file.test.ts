@@ -99,6 +99,35 @@ describe('loadConfigFile', () => {
     expect(warnings()).toContain('ignoring unknown key __proto__');
   });
 
+  it.each([
+    ['cn', ''],
+    ['global', 'DUOLINGO_REGION=cn'],
+  ])(
+    'does not send file credentials to a different region (%s)',
+    (region, line) => {
+      process.env.DUOLINGO_REGION = region;
+      loadConfigFile(
+        writeConfig(
+          `${line}\nDUOLINGO_USERNAME=fixture\nDUOLINGO_JWT=synthetic`,
+        ),
+      );
+      expect(process.env.DUOLINGO_JWT).toBeUndefined();
+      expect(process.env.DUOLINGO_USERNAME).toBeUndefined();
+    },
+  );
+
+  it('keeps same-region environment values and the first file value', () => {
+    process.env.DUOLINGO_REGION = 'cn';
+    process.env.DUOLINGO_USERNAME = 'environment';
+    loadConfigFile(
+      writeConfig(
+        'DUOLINGO_USERNAME=file\nDUOLINGO_REGION=cn\nDUOLINGO_JWT=first\nDUOLINGO_JWT=second',
+      ),
+    );
+    expect(process.env.DUOLINGO_USERNAME).toBe('environment');
+    expect(process.env.DUOLINGO_JWT).toBe('first');
+  });
+
   it('does not override existing environment variables', () => {
     process.env.DUOLINGO_USERNAME = 'from-env';
     process.env.DUOLINGO_REGION = 'global';

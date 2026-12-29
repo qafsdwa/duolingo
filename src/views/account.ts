@@ -157,7 +157,10 @@ export async function healthView(): Promise<View> {
 }
 
 export async function currenciesView(): Promise<View> {
-  const currencies = await getClient().getCurrencies();
+  const client = getClient();
+  const currencies = await (client.cn
+    ? client.cn.currencies()
+    : client.getCurrencies());
 
   return {
     data: currencies,

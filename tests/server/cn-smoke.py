@@ -44,6 +44,11 @@ class OfflineSmoke(unittest.TestCase):
         return result.stdout
 
     def test_cli(self):
+        self.assertEqual(json.loads(self.cli("currencies")), {"gems": 0, "lingots": 4})
+        self.assertEqual(json.loads(self.cli("calendar"))["days"][0]["xp"], 7)
+        self.assertIn("Sample", self.cli("current-course-skills"))
+        self.assertIn("Sample", self.cli("learned-skills", "en"))
+        self.assertIn("current course", self.cli("learned-skills", "fr", status=1))
         user = json.loads(self.cli("user", DUOLINGO_JWT=token(42)))
         self.assertEqual(user["currentCourseId"], "course-a")
         self.assertEqual(user["totalXp"], 120)
@@ -94,6 +99,7 @@ class OfflineSmoke(unittest.TestCase):
 
     def test_failures(self):
         for scenario, message in [
+            ("throttled", "429"),
             ("no-id", "identity"), ("no-name", "identity"), ("html", "identity"),
             ("wrong-id", "identity"), ("wrong-name", "identity"), ("missing", "health"),
             ("redirect", "redirect"), ("global-redirect", "redirect"),
@@ -117,7 +123,7 @@ class OfflineSmoke(unittest.TestCase):
 
     def run_stdio(self, cn):
         with subprocess.Popen(
-            [*self.command, "mcp"], env=dict(self.env, EXPECT_REQUESTS="7" if cn else "0"),
+            [*self.command, "mcp"], env=dict(self.env, EXPECT_REQUESTS="11" if cn else "0"),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True,
         ) as server:
@@ -154,8 +160,12 @@ class OfflineSmoke(unittest.TestCase):
                     self.assertEqual([t["name"] for t in tools if not t["annotations"]["readOnlyHint"]],
                                      ["duolingo_switch_course"])
                     return
-                self.assertEqual(len(tools), 7)
+                self.assertEqual(len(tools), 11)
                 self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))
+                self.assertEqual(call("currencies"), {"gems": 0, "lingots": 4})
+                self.assertEqual([d["xp"] for d in call("calendar")["days"]], [7, 50])
+                self.assertEqual(call("current_course_skills")["skills"][0][0]["name"], "Sample")
+                self.assertEqual(call("learned_skills", language_abbr="en")["fromLanguage"], "zh")
                 self.assertEqual(call("user_info")["totalXp"], 120)
                 self.assertEqual(len(call("courses")["courses"]), 2)
                 self.assertEqual(len(call("languages")), 1)

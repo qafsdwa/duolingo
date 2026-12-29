@@ -61,8 +61,12 @@ The default is `global` (`https://www.duolingo.com`). Only `cn` selects
 `https://www.duolingo.cn`. Other values fail. Use credentials for the selected
 site. There is no automatic region detection or fallback.
 
-CN supports the signed-in account only. The seven read-only commands are
-`user`, `courses`, `languages`, `progress <abbr>`, `streak`, `xp` and `health`.
+CN supports the signed-in account only. The eleven read-only commands are
+`user`, `courses`, `languages`, `progress <abbr>`, `streak`, `xp`, `health`,
+`currencies`, `current-course-skills`, `learned-skills <abbr>` and `calendar`.
+Skills show reported counts for the current course only. Learned requires
+`finishedLevels > 0`. Calendar groups the returned XP sample by UTC+08:00
+date. Gaps are unknown and there is no course or completeness guarantee.
 The MCP server advertises only their matching tools. CN fields differ from
 the international results. See [CN compatibility](CN-COMPATIBILITY.md) for
 the field requirements, unsupported features and offline verification status.
@@ -118,7 +122,7 @@ chmod 0600 ~/.config/duolingo/config
 ```
 
 The file is only read when no other user can access it (mode `0600`).
-Environment variables take precedence over the file. Other keys in the file
+Environment variables take precedence. A different region override skips file credentials. Other keys in the file
 are ignored with a warning.
 
 ### Commands
@@ -538,9 +542,10 @@ const urlWithVoice = await client.buildAudioUrl('hola', 'es', 'beaes');
 
 #### Error Handling
 
-Read requests that fail for a transient reason (HTTP 429, 500, 502, 503, 504
+Read requests that fail for a transient reason (HTTP 500, 502, 503, 504
 or a connection reset) are retried twice, after about 1 and 3 seconds or as
-long as `Retry-After` asks for (at most 5 seconds). Other errors, and writes
+long as `Retry-After` asks for. A delay over five seconds, cancellation or
+HTTP 429 stops the call immediately. Other errors, and writes
 such as switching the course, are not retried.
 
 ```typescript

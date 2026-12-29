@@ -25,12 +25,19 @@ Credentials:
 - The only API origins are `https://www.duolingo.com` (default `global`) and
   `https://www.duolingo.cn` (explicit `cn`). The client sends the bearer token
   only to the selected site, never follows redirects and never saves the token.
-  Set the region and credentials together. Environment overrides are per key.
+  Set the region and credentials together. An environment region override that
+  differs from the file region (default global) skips file credentials. The
+  active singleton refuses a region change with the same JWT. A restart or
+  independent client cannot detect such reuse.
   The client cannot tell which site issued a token before contacting it.
 - CN uses the numeric JWT subject only to construct a profile path. The
   provider authenticates the token. The client also checks the returned ID
   and username on every read. CN cannot query other accounts, create practice
   sessions or switch courses. Transport errors omit bodies and request details.
+- CN shares identical in-flight GETs only within one profile instance.
+  The current-course read uses the 2017 user endpoint. XP samples and
+  balances use the 2023 user endpoint. No completed CN responses are cached.
+  Both regions stop on 429, cancellation or Retry-After above five seconds.
 - The requests carry the User-Agent of a desktop browser.
 - In the Docker MCP Toolkit, the credentials are secrets of Docker Desktop that
   the gateway passes to the container as environment variables.

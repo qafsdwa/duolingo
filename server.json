@@ -27,7 +27,7 @@
       "environmentVariables": [
         {
           "name": "DUOLINGO_REGION",
-          "description": "global (default) or cn (self-only, read-only, requires a CN-compatible build)",
+          "description": "global (default) or cn (11 self-only read tools including current skills, XP sample and balances in this fork)",
           "isRequired": false,
           "isSecret": false
         },

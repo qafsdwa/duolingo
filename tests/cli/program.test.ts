@@ -402,3 +402,22 @@ describe('program', () => {
     }
   });
 });
+
+it('keeps current-course-skills CN only', async () => {
+  mockClient();
+  expect(await run('current-course-skills')).toBe(1);
+  expect(stderr).toContain('require CN');
+});
+it('renders CN current course skills from reported groups', async () => {
+  mockClient({
+    cn: {
+      currentCourseSkills: vi.fn().mockResolvedValue({
+        learningLanguage: 'en',
+        fromLanguage: 'zh',
+        skills: [],
+      }),
+    },
+  });
+  expect(await run('current-course-skills')).toBe(0);
+  expect(stdout).toContain('"skills": []');
+});

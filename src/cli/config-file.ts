@@ -64,6 +64,7 @@ export function loadConfigFile(path = defaultConfigFilePath()): void {
     return;
   }
 
+  const entries = new Map<string, string>();
   for (const raw of content.split('\n')) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
@@ -76,8 +77,17 @@ export function loadConfigFile(path = defaultConfigFilePath()): void {
 
     if (!KNOWN_KEYS.has(key)) {
       warn(`ignoring unknown key ${key} in config file ${path}.`);
-    } else if (!Object.hasOwn(process.env, key)) {
-      process.env[key] = value;
+    } else if (!entries.has(key)) {
+      entries.set(key, value);
     }
+  }
+  const fileRegion = entries.get('DUOLINGO_REGION') ?? 'global';
+  const selected = process.env.DUOLINGO_REGION ?? fileRegion;
+  if (selected !== fileRegion) {
+    // Never migrate file credentials to a different API origin via a region override.
+    return;
+  }
+  for (const [key, value] of entries) {
+    if (!Object.hasOwn(process.env, key)) process.env[key] = value;
   }
 }

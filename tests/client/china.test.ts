@@ -20,7 +20,7 @@ const adapter: AxiosAdapter = async (config) => {
   expect(config.timeout).toBe(10_000);
   expect(config.signal).toBeDefined();
   expect(config.url).toMatch(
-    /^https:\/\/www\.duolingo\.cn\/2023-05-23\/users\/42\?fields=id,username,/,
+    /^https:\/\/www\.duolingo\.cn\/(?:2023-05-23|2017-06-30)\/users\/42\?fields=id,username,/,
   );
   expect(config.headers.Authorization === 'Bearer ' + token('42')).toBe(true);
   if (payload instanceof Error) throw payload;
@@ -155,4 +155,161 @@ it('counts only reported gains inside the current China calendar day', async () 
     await callTool(createServer(), 'duolingo_get_daily_xp_progress'),
   ).toContain('7 / 20');
   expect(requests).toBe(1);
+});
+
+const skill = {
+  id: 's',
+  name: 'Sample',
+  finishedLevels: 1,
+  finishedLessons: 2,
+  levels: 3,
+};
+const currentCourse = {
+  learningLanguage: 'en',
+  fromLanguage: 'zh',
+  skills: [
+    [{ ...skill, extra: 'discard' }],
+    [{ ...skill, id: 'other', finishedLevels: 0 }],
+  ],
+};
+const query = (name: string, args: Record<string, unknown> = {}) =>
+  callTool(createServer(), 'duolingo_get_' + name, args);
+
+it('retains groups and only filters reported completed levels for learned skills', async () => {
+  payload = { ...identity, currentCourse };
+  expect(await query('current_course_skills')).toContain('Sample');
+  expect(await query('learned_skills', { language_abbr: 'en' })).toContain(
+    'finishedLevels > 0',
+  );
+  const result = await query('learned_skills', {
+    language_abbr: 'en',
+    response_format: 'json',
+  });
+  expect(JSON.parse(result)).toMatchObject({
+    skills: [[skill], []],
+    fromLanguage: 'zh',
+  });
+  expect(result).not.toContain('discard');
+  expect(await query('learned_skills', { language_abbr: 'fr' })).toContain(
+    'only the current course',
+  );
+  expect(requests).toBe(4);
+});
+
+it('rejects malformed groups, missing counts and invalid balances', async () => {
+  for (const skills of [
+    null,
+    [skill],
+    [[{ ...skill, levels: -1 }]],
+    [[{ ...skill, finishedLessons: undefined }]],
+    [[{ ...skill, name: '' }]],
+  ]) {
+    payload = { ...identity, currentCourse: { ...currentCourse, skills } };
+    expect(await query('current_course_skills')).toContain(
+      'Missing or invalid',
+    );
+  }
+  for (const balances of [
+    { gems: 0 },
+    { gems: 1, lingots: 0.5 },
+    { gems: '1', lingots: 0 },
+  ]) {
+    payload = { ...identity, ...balances };
+    expect(await query('currencies')).toContain('Missing or invalid');
+  }
+  payload = { ...identity, gems: 0, lingots: 1 };
+  expect(await query('currencies')).toContain('Gems');
+});
+
+it('reports only visible China dates, including repeated gains and zero, newest first', async () => {
+  const t = Date.UTC(2026, 11, 31, 16) / 1000;
+  vi.spyOn(Date, 'now').mockReturnValue(t * 1000);
+  payload = {
+    ...identity,
+    xpGoal: 1,
+    xpGains: [
+      { time: t - 86401, xp: 0 },
+      { time: t, xp: 3 },
+      { time: t + 1, xp: 9 },
+      { time: t, xp: 3 },
+    ],
+  };
+  expect(
+    JSON.parse(await query('calendar', { response_format: 'json' })),
+  ).toMatchObject({
+    first_observed_date: '2026-12-30',
+    last_observed_date: '2027-01-01',
+    days: [
+      { date: '2027-01-01', xp: 6, gains: 2 },
+      { date: '2026-12-30', xp: 0, gains: 1 },
+    ],
+  });
+  expect(await query('calendar')).toContain('2027-01-01 — 6 XP');
+  payload = { ...identity, xpGoal: 1, xpGains: [] };
+  expect(
+    JSON.parse(await query('calendar', { response_format: 'json' })),
+  ).toMatchObject({
+    days: [],
+    first_observed_date: null,
+    last_observed_date: null,
+  });
+  for (const xpGains of [
+    undefined,
+    [{ time: t * 1000, xp: 3 }],
+    [{ time: t }],
+    [
+      { time: t, xp: Number.MAX_SAFE_INTEGER },
+      { time: t, xp: 1 },
+    ],
+  ]) {
+    payload = { ...identity, xpGoal: 1, xpGains };
+    expect(await query('calendar')).toContain('Error:');
+  }
+});
+
+it('shares only simultaneous identical reads per instance and clears failures', async () => {
+  const cn = getClient().cn!;
+  payload = new Error('private');
+  const failed = await Promise.allSettled([cn.currencies(), cn.currencies()]);
+  expect(failed.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+  expect(requests).toBe(1);
+  payload = { ...identity, gems: 0, lingots: 0 };
+  await Promise.all([
+    cn.currencies(),
+    cn.user(),
+    new DuolingoClient('fixture', token('42'), 'cn').cn!.user(),
+  ]);
+  expect(requests).toBe(4);
+  vi.stubEnv('DUOLINGO_JWT', token('43'));
+  const rotated = getClient();
+  expect(rotated.cn).not.toBe(cn);
+  vi.stubEnv('DUOLINGO_USERNAME', 'another');
+  expect(getClient()).not.toBe(rotated);
+  vi.stubEnv('DUOLINGO_REGION', 'global');
+  expect(() => getClient()).toThrow('across regions');
+  vi.stubEnv('DUOLINGO_JWT', 'synthetic-global');
+  expect(getClient().cn).toBeUndefined();
+});
+
+it('rejects challenge and error envelopes even with matching fields', async () => {
+  for (const key of ['error', 'errors', 'blockScript']) {
+    payload = { ...identity, gems: 1, lingots: 2, [key]: 'private' };
+    expect(await query('currencies')).toBe(
+      'Error: CN returned an error or challenge.',
+    );
+  }
+});
+it('never fetches another account through new tools', async () => {
+  for (const name of [
+    'current_course_skills',
+    'learned_skills',
+    'calendar',
+    'currencies',
+  ]) {
+    const args = name === 'learned_skills' ? { language_abbr: 'en' } : {};
+    expect(await query(name, { ...args, username: 'other' })).toContain(
+      'authenticated user',
+    );
+  }
+  expect(requests).toBe(0);
 });
