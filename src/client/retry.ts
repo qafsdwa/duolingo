@@ -5,6 +5,7 @@
  * and the same request works a few seconds later.
  */
 
+import { setTimeout as delayUntilRetry } from 'node:timers/promises';
 import axios from 'axios';
 
 /** Waits before the second and the third attempt; their count sets the retries. */
@@ -61,16 +62,21 @@ function sleep(ms: number): Promise<void> {
  * Run a request, and run it again after a transient failure until
  * RETRY_DELAYS_MS is used up. Throws the last error unchanged.
  */
-export async function withRetries<T>(request: () => Promise<T>): Promise<T> {
+export async function withRetries<T>(
+  request: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
+      signal?.throwIfAborted();
       return await request();
     } catch (err) {
       const delay = RETRY_DELAYS_MS[attempt];
       if (delay === undefined || !isTransientError(err)) throw err;
       const wait = retryDelayMs(err, delay);
       if (wait > MAX_RETRY_AFTER_MS) throw err;
-      await sleep(wait);
+      if (signal) await delayUntilRetry(wait, undefined, { signal });
+      else await sleep(wait);
     }
   }
 }

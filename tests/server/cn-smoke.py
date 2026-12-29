@@ -64,11 +64,32 @@ class OfflineSmoke(unittest.TestCase):
         config.parent.mkdir(parents=True)
         config.write_text("DUOLINGO_REGION=cn\n")
         config.chmod(0o600)
-        self.assertIn("currentCourseId", self.cli("user"))
-        self.assertIn("Fixture", self.cli("user", DUOLINGO_REGION="global", SCENARIO="global"))
+
+        def blocked():
+            self.assertIn("config", self.cli("user", status=1, count=0))
+
+        blocked()
         config.chmod(0o644)
-        del self.env["DUOLINGO_JWT"]
-        self.assertIn("refusing", self.cli("user", status=1, count=0))
+        blocked()
+        config.chmod(0o600)
+        full = self.env.copy()
+        for region in ("cn", "global"):
+            contents = "DUOLINGO_USERNAME=fixture\nDUOLINGO_JWT=" + full["DUOLINGO_JWT"] + "\n"
+            config.write_text(contents)
+            self.env = {k: v for k, v in full.items() if not k.startswith("DUOLINGO_")}
+            blocked()
+            config.write_text(contents + "DUOLINGO_REGION=" + region + "\n")
+            self.cli("user", SCENARIO=region)
+            self.env = dict(full)
+            blocked()
+            self.env["DUOLINGO_REGION"] = region
+            self.cli("user", SCENARIO=region)
+            for key in ("DUOLINGO_USERNAME", "DUOLINGO_JWT", "DUOLINGO_REGION"):
+                value = self.env.pop(key)
+                blocked()
+                self.env[key] = value
+            self.env["DUOLINGO_REGION"] = "global" if region == "cn" else "cn"
+            blocked()
 
     def test_zero_requests(self):
         def reject(*args, **changes):
@@ -99,14 +120,15 @@ class OfflineSmoke(unittest.TestCase):
 
     def test_failures(self):
         for scenario, message in [
-            ("throttled", "429"),
-            ("no-id", "identity"), ("no-name", "identity"), ("html", "identity"),
+            ("throttled", "429"), ("global-throttled", "Do not retry"),
+            ("global-long-wait", "503"),
+            ("no-id", "identity"), ("no-name", "identity"), ("html", "response body"),
             ("wrong-id", "identity"), ("wrong-name", "identity"), ("missing", "health"),
             ("redirect", "redirect"), ("global-redirect", "redirect"),
             ("unauthorized", "Authentication"), ("failure", "503"), ("timeout", "timeout"),
         ]:
             with self.subTest(scenario=scenario):
-                legacy = scenario == "global-redirect"
+                legacy = scenario.startswith("global-")
                 response = self.cli(
                     "user" if legacy else "health", SCENARIO=scenario, status=1,
                     count=3 if scenario in {"failure", "timeout"} else 1,
@@ -142,10 +164,12 @@ class OfflineSmoke(unittest.TestCase):
                     return reply["result"]
 
             def call(name, **params):
-                text = send("tools/call", {
+                result = send("tools/call", {
                     "name": "duolingo_get_" + name,
                     "arguments": dict(response_format="json", **params),
-                }, 3)["content"][0]["text"]
+                }, 3)
+                self.assertEqual(result.get("isError", False), "username" in params)
+                text = result["content"][0]["text"]
                 return text if text.startswith("Error:") else json.loads(text)
 
             try:
@@ -172,7 +196,7 @@ class OfflineSmoke(unittest.TestCase):
                 self.assertEqual(call("language_progress", language_abbr="en")[0]["xp"], 0)
                 self.assertEqual(call("health")["hearts"], 0)
                 self.assertEqual(call("streak_info")["site_streak"], 0)
-                self.assertEqual(call("daily_xp_progress")["xp_today"], 7)
+                self.assertEqual(call("daily_xp_progress")["observed_xp_today"], 7)
                 self.assertIn("authenticated user", call("health", username="other"))
             finally:
                 server.stdin.close()

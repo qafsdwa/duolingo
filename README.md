@@ -52,9 +52,9 @@ owner-only config file. Keep the token out of command arguments. After building,
 run one of these commands from the repository root.
 
 ```sh
-DUOLINGO_REGION=cn node dist/cli.js user
-DUOLINGO_REGION=cn node dist/cli.js courses
-DUOLINGO_REGION=cn node dist/cli.js mcp
+node dist/cli.js user
+node dist/cli.js courses
+node dist/cli.js mcp
 ```
 
 The default is `global` (`https://www.duolingo.com`). Only `cn` selects
@@ -67,6 +67,10 @@ CN supports the signed-in account only. The eleven read-only commands are
 Skills show reported counts for the current course only. Learned requires
 `finishedLevels > 0`. Calendar groups the returned XP sample by UTC+08:00
 date. Gaps are unknown and there is no course or completeness guarantee.
+CN daily XP reports `observed_xp_today` from returned rows, counting repeats.
+Actual `xp_today` is null even when the sample sum is zero. Check MCP `isError`
+and `structuredContent.code` before parsing successful JSON text. Both regions
+stop the current GET on 429 or a requested wait above five seconds.
 The MCP server advertises only their matching tools. CN fields differ from
 the international results. See [CN compatibility](CN-COMPATIBILITY.md) for
 the field requirements, unsupported features and offline verification status.
@@ -115,15 +119,20 @@ The CLI reads `DUOLINGO_USERNAME`, `DUOLINGO_JWT` and optional
 umask 077
 mkdir -p ~/.config/duolingo
 cat > ~/.config/duolingo/config <<'EOF'
+DUOLINGO_REGION=global
 DUOLINGO_USERNAME=your_username
 DUOLINGO_JWT=your_jwt_token
 EOF
 chmod 0600 ~/.config/duolingo/config
 ```
 
-The file is only read when no other user can access it (mode `0600`).
-Environment variables take precedence. A different region override skips file credentials. Other keys in the file
-are ignored with a warning.
+With no file, a standalone username and JWT still select global by default.
+For an existing file, add an explicit `DUOLINGO_REGION=global` or `cn` and
+keep both matching credentials in that file. Remove partial environment
+overrides. Only a complete environment tuple with the same explicit region
+takes precedence. Incomplete, duplicate, conflicting or unreadable settings
+stop startup. On POSIX use an owned regular file (mode `0600`, no symlink).
+The client cannot infer the issuer from the token.
 
 ### Commands
 

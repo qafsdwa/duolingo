@@ -14,19 +14,20 @@ API.
 Credentials:
 
 - The CLI and the MCP server read `DUOLINGO_USERNAME`, `DUOLINGO_JWT` and
-  optional `DUOLINGO_REGION` from the environment. The `duolingo` binary, `duolingo mcp` included, also reads
-  `~/.config/duolingo/config` (`KEY=VALUE` lines) and applies its entries only
-  where the environment does not set them. It refuses to read the file when
-  other users can access it, so give it mode `0600`. The SDK takes the
-  credentials as arguments.
+  optional `DUOLINGO_REGION`. For the CLI and stdio server the file is
+  `~/.config/duolingo/config`. With no file, a standalone username and JWT still select global by default.
+  For an existing file, add an explicit `DUOLINGO_REGION=global` or `cn` and
+  keep both matching credentials in that file. Remove partial environment
+  overrides. Only a complete environment tuple with the same explicit region
+  takes precedence. Incomplete, duplicate, conflicting or unreadable settings
+  stop startup. On POSIX use an owned regular file (mode `0600`, no symlink).
 - The JWT is the session token of your Duolingo account. Whoever has it can
   use your account until the session ends. Keep it out of shell history,
   version control and shared configuration.
 - The only API origins are `https://www.duolingo.com` (default `global`) and
   `https://www.duolingo.cn` (explicit `cn`). The client sends the bearer token
   only to the selected site, never follows redirects and never saves the token.
-  Set the region and credentials together. An environment region override that
-  differs from the file region (default global) skips file credentials. The
+  Set the region and credentials together. The
   active singleton refuses a region change with the same JWT. A restart or
   independent client cannot detect such reuse.
   The client cannot tell which site issued a token before contacting it.
@@ -37,7 +38,9 @@ Credentials:
 - CN shares identical in-flight GETs only within one profile instance.
   The current-course read uses the 2017 user endpoint. XP samples and
   balances use the 2023 user endpoint. No completed CN responses are cached.
-  Both regions stop on 429, cancellation or Retry-After above five seconds.
+  CN MCP cancellation detaches one caller. The last cancellation stops the
+  shared request or backoff. Both regions stop a GET on transport cancellation,
+  429 or Retry-After above five seconds. There is no shared cooldown.
 - The requests carry the User-Agent of a desktop browser.
 - In the Docker MCP Toolkit, the credentials are secrets of Docker Desktop that
   the gateway passes to the container as environment variables.

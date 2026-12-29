@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AxiosInstance } from 'axios';
 import { z } from 'zod';
 import {
@@ -91,11 +92,19 @@ function subject(jwt: string): number {
   return id;
 }
 
+// Carry the caller across shared CLI/MCP views without storing it on the singleton.
+export const chinaCaller = new AsyncLocalStorage<AbortSignal>();
+interface PendingRead {
+  controller: AbortController;
+  request: Promise<unknown>;
+  subscribers: number;
+}
+
 /** Only authenticated profile reads. No arbitrary fields, IDs or origin. */
 export class ChinaProfile {
   readonly #id: number;
   readonly #username: string;
-  readonly #pending = new Map<string, Promise<unknown>>();
+  readonly #pending = new Map<string, PendingRead>();
   readonly #http: AxiosInstance;
 
   constructor(http: AxiosInstance, username: string, jwt: string) {
@@ -104,19 +113,52 @@ export class ChinaProfile {
     this.#http = http;
   }
 
-  #fetch(url: string) {
-    const pending = this.#pending.get(url);
-    if (pending) return pending;
-    const request = withRetries(() =>
-      this.#http.get<unknown>(url, { signal: AbortSignal.timeout(10_000) }),
+  // A cancelled request may settle after a new request for the same URL starts.
+  #remove(url: string, pending: PendingRead) {
+    if (this.#pending.get(url) === pending) this.#pending.delete(url);
+  }
+
+  #start(url: string): PendingRead {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const request = withRetries(
+      () =>
+        this.#http.get<unknown>(url, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+        }),
+      signal,
     )
       .then((response) => response.data)
       .catch((err: unknown) => {
         throw toRequestError(err);
       })
-      .finally(() => this.#pending.delete(url));
-    this.#pending.set(url, request);
-    return request;
+      .finally(() => {
+        this.#remove(url, pending);
+      });
+    const pending: PendingRead = { controller, request, subscribers: 0 };
+    this.#pending.set(url, pending);
+    return pending;
+  }
+
+  #fetch(url: string) {
+    const caller = chinaCaller.getStore();
+    caller?.throwIfAborted();
+    const pending = this.#pending.get(url) ?? this.#start(url);
+    pending.subscribers++;
+    if (!caller) return pending.request;
+    return new Promise<unknown>((resolve, reject) => {
+      const cancel = () => {
+        reject(new DuolingoClientError('CN request cancelled.'));
+        if (--pending.subscribers === 0) {
+          this.#remove(url, pending);
+          pending.controller.abort();
+        }
+      };
+      caller.addEventListener('abort', cancel, { once: true });
+      void pending.request
+        .then(resolve, reject)
+        .finally(() => caller.removeEventListener('abort', cancel));
+    });
   }
 
   async #read<T>(fields: string, schema: z.ZodType<T>, username?: string) {
@@ -127,20 +169,34 @@ export class ChinaProfile {
     const data = await this.#fetch(
       `https://www.duolingo.cn/${version}/users/${this.#id}?fields=id,username,${fields}`,
     );
+    if (typeof data === 'string')
+      throw new DuolingoClientError(
+        'Invalid CN response body. Expected a profile object.',
+        'INVALID_BODY',
+      );
     const user = identity.safeParse(data);
     if (
       !user.success ||
       user.data.id !== this.#id ||
       user.data.username.toLowerCase() !== this.#username
     ) {
-      throw new DuolingoAuthError('CN profile identity missing or mismatched.');
+      throw new DuolingoAuthError(
+        'CN profile identity missing or mismatched.',
+        'IDENTITY',
+      );
     }
     if (!envelope.safeParse(data).success) {
-      throw new DuolingoClientError('CN returned an error or challenge.');
+      throw new DuolingoClientError(
+        'CN returned an error or challenge.',
+        'CHALLENGE',
+      );
     }
     const result = schema.safeParse(data);
     if (!result.success) {
-      throw new DuolingoClientError(`Missing or invalid CN fields: ${fields}.`);
+      throw new DuolingoClientError(
+        `Missing or invalid CN fields: ${fields}.`,
+        'INVALID_FIELDS',
+      );
     }
     return result.data;
   }

@@ -387,18 +387,20 @@ describe('program', () => {
 
   it('loads credentials from the config file', async () => {
     const path = join(configDir, 'config');
-    writeFileSync(path, 'DUOLINGO_USERNAME=from-file\n');
+    writeFileSync(
+      path,
+      'DUOLINGO_USERNAME=from-file\nDUOLINGO_REGION=global\nDUOLINGO_JWT=synthetic\n',
+    );
     chmodSync(path, 0o600);
-    const saved = process.env.DUOLINGO_USERNAME;
-    delete process.env.DUOLINGO_USERNAME;
+    for (const key of ['DUOLINGO_USERNAME', 'DUOLINGO_JWT', 'DUOLINGO_REGION'])
+      vi.stubEnv(key, undefined);
     mockClient();
 
     try {
       expect(await main(['health'], { configFile: path })).toBe(0);
       expect(process.env.DUOLINGO_USERNAME).toBe('from-file');
     } finally {
-      if (saved === undefined) delete process.env.DUOLINGO_USERNAME;
-      else process.env.DUOLINGO_USERNAME = saved;
+      vi.unstubAllEnvs();
     }
   });
 });

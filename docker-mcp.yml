@@ -6,6 +6,7 @@ image: udondan/duolingo:latest
 title: duolingo (unofficial)
 description: Unofficial MCP server for Duolingo profile, streak, courses, XP progress, friends, shop and more via the non-public Duolingo API
 # Use cn only with an image built from this fork and matching CN credentials.
+# Supply both credentials with the region. Avoid partial file overrides.
 # The CN tool list is limited to eleven self-only, read-only profile queries.
 env:
   - name: DUOLINGO_REGION

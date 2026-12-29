@@ -1,8 +1,10 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import axios, { type AxiosAdapter } from 'axios';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DuolingoClient, getClient, resetClient } from '../../src/index.js';
 import { createServer } from '../../src/mcp.js';
-import { callTool } from '../helpers.js';
+import { callResult, callTool } from '../helpers.js';
 
 const encode = (claims: unknown) =>
   Buffer.from(JSON.stringify(claims)).toString('base64url');
@@ -111,7 +113,7 @@ it('renders only reported CN values across all seven tools', async () => {
     ['languages', 'en'],
     ['streak_info', '0 days'],
     ['health', '0 / 5'],
-    ['daily_xp_progress', '0 / 20'],
+    ['daily_xp_progress', 'Actual total unknown'],
   ] as const) {
     expect(await callTool(createServer(), 'duolingo_get_' + name)).toContain(
       text,
@@ -153,7 +155,7 @@ it('counts only reported gains inside the current China calendar day', async () 
   };
   expect(
     await callTool(createServer(), 'duolingo_get_daily_xp_progress'),
-  ).toContain('7 / 20');
+  ).toContain('Observed XP: 7');
   expect(requests).toBe(1);
 });
 
@@ -313,3 +315,205 @@ it('never fetches another account through new tools', async () => {
   }
   expect(requests).toBe(0);
 });
+
+it.each(['markdown', 'json'])(
+  'marks safe CN protocol errors in %s',
+  async (response_format) => {
+    for (const [data, code] of [
+      ['private', 'INVALID_BODY'],
+      [identity, 'INVALID_FIELDS'],
+      [null, 'IDENTITY'],
+      [{ ...identity, error: 'private' }, 'CHALLENGE'],
+      [new Error('private'), 'TRANSPORT'],
+      ...[401, 429, 503].map(
+        (status) =>
+          [
+            Object.assign(new Error('private'), {
+              isAxiosError: true,
+              response: {
+                status,
+                headers: { 'retry-after': '8' },
+                data: 'private',
+              },
+            }),
+            status === 401 ? 'AUTH' : status === 429 ? 'RATE_LIMIT' : 'HTTP',
+          ] as const,
+      ),
+    ] as const) {
+      payload = data;
+      const before = requests;
+      const r = await callResult(
+        createServer(),
+        'duolingo_get_current_course_skills',
+        { response_format },
+      );
+      expect(r.isError).toBe(true);
+      expect(r.structuredContent).toEqual({ code });
+      expect(JSON.stringify(r)).not.toContain('private');
+      if (code === 'RATE_LIMIT')
+        expect(JSON.stringify(r)).toContain('Do not retry');
+      expect(requests - before).toBe(1);
+    }
+    const r = await callResult(createServer(), 'duolingo_get_health', {
+      username: 'private',
+      response_format,
+    });
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r)).not.toContain('private');
+  },
+);
+
+it('labels sampled XP even with missing, earlier, duplicate and partial data', async () => {
+  const t = Date.UTC(2026, 5, 1, 16) / 1000;
+  vi.spyOn(Date, 'now').mockReturnValue(t * 1000);
+  const gain = { time: t, xp: 3 };
+  for (const [xpGains, sum] of [
+    [[], 0],
+    [[{ time: t - 1, xp: 9 }], 0],
+    [[gain, gain], 6],
+    [[gain], 3],
+  ] as const) {
+    payload = { ...identity, xpGoal: 20, xpGains, pagination: { more: true } };
+    expect(
+      JSON.parse(await query('daily_xp_progress', { response_format: 'json' })),
+    ).toMatchObject({
+      xp_today: null,
+      observed_xp_today: sum,
+      as_of_unix_seconds: t,
+      coverage: expect.stringContaining('Repeated rows counted'),
+    });
+    const md = await query('daily_xp_progress');
+    expect(md).toContain('Actual total unknown');
+    expect(md).toContain(String(t));
+  }
+});
+
+it('distinguishes course pairs and explains empty results', async () => {
+  payload = {
+    ...identity,
+    courses: [
+      { ...course, fromLanguage: 'zh' },
+      { ...course, id: 'b', fromLanguage: 'ja' },
+    ],
+  };
+  for (const name of ['courses', 'languages', 'language_progress']) {
+    const md = await query(
+      name,
+      name === 'language_progress' ? { language_abbr: 'en' } : {},
+    );
+    expect(md).toContain('zh → en');
+    expect(md).toContain('ja → en');
+  }
+  payload = {
+    ...identity,
+    currentCourse: { ...currentCourse, skills: [[], []] },
+    xpGoal: 1,
+    xpGains: [],
+  };
+  expect(await query('current_course_skills')).toContain('No skills returned');
+  expect(await query('learned_skills', { language_abbr: 'en' })).toContain(
+    'No returned skills',
+  );
+  expect(await query('calendar')).toContain('No observed XP');
+});
+
+it('redacts unexpected handler exceptions', async () => {
+  vi.spyOn(getClient(), 'isAuthenticatedUser').mockImplementation(() => {
+    throw Error('private');
+  });
+  const result = await callResult(createServer(), 'duolingo_get_health');
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result)).not.toContain('private');
+});
+
+it('stops CN backoff after the final MCP subscriber cancels', async () => {
+  payload = Object.assign(new Error('private'), {
+    isAxiosError: true,
+    response: { status: 503, headers: { 'retry-after': '1' } },
+  });
+  await withClient(async (client) => {
+    const ac = new AbortController();
+    const pending = client
+      .callTool({ name: 'duolingo_get_health', arguments: {} }, undefined, {
+        signal: ac.signal,
+      })
+      .catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(requests).toBe(1);
+    });
+    ac.abort();
+    await pending;
+    await new Promise((resolve) => setTimeout(resolve, 1150));
+    expect(requests).toBe(1);
+  });
+});
+
+it('keeps shared work for another subscriber and aborts a lone request', async () => {
+  const cn = getClient().cn!;
+  const seen: AbortSignal[] = [];
+  let finish: () => void;
+  vi.spyOn(axios, 'create').mockImplementation((config) =>
+    create({
+      ...config,
+      adapter: async (config) => {
+        seen.push(config.signal as AbortSignal);
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return {
+          config,
+          data: { ...identity, gems: 1, lingots: 2 },
+          headers: {},
+          status: 200,
+          statusText: 'OK',
+        };
+      },
+    }),
+  );
+  resetClient();
+  expect(getClient().cn).not.toBe(cn);
+  await withClient(async (client) => {
+    const call = (signal?: AbortSignal) =>
+      client.callTool(
+        { name: 'duolingo_get_currencies', arguments: {} },
+        undefined,
+        { signal },
+      );
+    const ac = new AbortController();
+    const first = call(ac.signal).catch(() => undefined);
+    const second = call();
+    await vi.waitFor(() => {
+      expect(seen).toHaveLength(1);
+    });
+    ac.abort();
+    await first;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(seen[0]?.aborted).toBe(false);
+    finish!();
+    expect((await second).isError).toBeFalsy();
+    const last = new AbortController();
+    const third = call(last.signal).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(seen).toHaveLength(2);
+    });
+    last.abort();
+    await third;
+    await new Promise((resolve) => setImmediate(resolve));
+    finish!();
+    expect(seen[1]?.aborted).toBe(true);
+  });
+});
+
+async function withClient(run: (client: Client) => Promise<void>) {
+  const client = new Client({ name: 'fixture', version: '1' });
+  const server = createServer();
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  try {
+    await run(client);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+}

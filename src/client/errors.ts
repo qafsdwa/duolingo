@@ -6,16 +6,21 @@ import axios from 'axios';
 
 /** Base error for all Duolingo client failures. */
 export class DuolingoClientError extends Error {
-  constructor(message: string) {
+  readonly #code: string;
+  get code() {
+    return this.#code;
+  }
+  constructor(message: string, code = 'REQUEST') {
     super(message);
+    this.#code = code;
     this.name = 'DuolingoClientError';
   }
 }
 
 /** Raised when credentials are missing or invalid. */
 export class DuolingoAuthError extends DuolingoClientError {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, code = 'AUTH') {
+    super(message, code);
     this.name = 'DuolingoAuthError';
   }
 }
@@ -64,7 +69,10 @@ export function toRequestError(err: unknown): DuolingoClientError {
   if (err instanceof DuolingoClientError) return err;
   const status = httpStatus(err);
   if (status === undefined) {
-    return new DuolingoClientError('Network error or request timeout.');
+    return new DuolingoClientError(
+      'Network error or request timeout.',
+      'TRANSPORT',
+    );
   }
   if (status >= 300 && status < 400) {
     return new DuolingoClientError('Duolingo redirect refused.');
@@ -81,8 +89,13 @@ export function toRequestError(err: unknown): DuolingoClientError {
       'Authentication failed. Check your region and JWT.',
     );
   }
+  if (status === 429)
+    return new DuolingoClientError(
+      'Duolingo API error 429. Stop requests. Do not retry automatically.',
+      'RATE_LIMIT',
+    );
   if (status === 404) {
     return new DuolingoNotFoundError('Duolingo resource not found.');
   }
-  return new DuolingoClientError(`Duolingo API error ${status}.`);
+  return new DuolingoClientError(`Duolingo API error ${status}.`, 'HTTP');
 }

@@ -1,3 +1,4 @@
+import { chinaCaller } from '../client/china.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { getClient } from '../client/duolingo.js';
@@ -19,7 +20,35 @@ import {
   dailyXpProgressView,
   streakInfoView,
 } from '../views/progress.js';
-import { READ_ONLY, reply, ResponseFormatSchema } from './helpers.js';
+import { renderView, type View, type ResponseFormat } from '../views/view.js';
+import { READ_ONLY, ResponseFormatSchema } from './helpers.js';
+
+async function reply(
+  load: () => Promise<View>,
+  format: ResponseFormat,
+  signal: AbortSignal,
+) {
+  try {
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: renderView(await chinaCaller.run(signal, load), format),
+        },
+      ],
+    };
+  } catch (error) {
+    const failure =
+      error instanceof DuolingoClientError
+        ? error
+        : new DuolingoClientError('Unexpected CN error.');
+    return {
+      isError: true,
+      structuredContent: { code: failure.code },
+      content: [{ type: 'text' as const, text: 'Error: ' + failure.message }],
+    };
+  }
+}
 
 const usernameField = z.string().optional().describe('Your own username only.');
 
@@ -56,7 +85,7 @@ const queries = [
   ['streak_info', 'Current streak in days', streakInfoView],
   [
     'daily_xp_progress',
-    'Daily XP goal and gains today (UTC+08:00)',
+    'Daily XP goal and observed sample sum today (UTC+08:00), actual total unknown',
     dailyXpProgressView,
   ],
   ['health', 'Current and maximum hearts', healthView],
@@ -75,11 +104,15 @@ export function registerChinaTools(server: McpServer): void {
         }),
         annotations: READ_ONLY,
       },
-      ({ username, response_format }) =>
-        reply(() => {
-          checkAccount(username);
-          return view({ username });
-        }, response_format),
+      ({ username, response_format }, { signal }) =>
+        reply(
+          () => {
+            checkAccount(username);
+            return view({ username });
+          },
+          response_format,
+          signal,
+        ),
     );
   }
   for (const [name, title, view] of [
@@ -102,11 +135,15 @@ export function registerChinaTools(server: McpServer): void {
         }),
         annotations: READ_ONLY,
       },
-      ({ username, language_abbr, response_format }) =>
-        reply(() => {
-          checkAccount(username);
-          return view({ language_abbr });
-        }, response_format),
+      ({ username, language_abbr, response_format }, { signal }) =>
+        reply(
+          () => {
+            checkAccount(username);
+            return view({ language_abbr });
+          },
+          response_format,
+          signal,
+        ),
     );
   }
 }

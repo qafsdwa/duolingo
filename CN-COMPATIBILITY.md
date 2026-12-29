@@ -9,12 +9,19 @@ This work has not been published. Use the compiled checkout for CN.
 Set `DUOLINGO_REGION=cn` alongside the matching `DUOLINGO_USERNAME` and
 `DUOLINGO_JWT`. The CLI and `mcp` accept these three keys in the environment or
 in `~/.config/duolingo/config` as one `KEY=VALUE` per line. Use mode `0600`.
-On POSIX the loader refuses group or other access. Environment values win. A different region override skips file credentials. Keep the three settings together to avoid mixing accounts or sites.
+With no file, a standalone username and JWT still select global by default.
+For an existing file, add an explicit `DUOLINGO_REGION=global` or `cn` and
+keep both matching credentials in that file. Remove partial environment
+overrides. Only a complete environment tuple with the same explicit region
+takes precedence. Incomplete, duplicate, conflicting or unreadable settings
+stop startup. On POSIX use an owned regular file (mode `0600`, no symlink).
+The client cannot infer the issuer from the token.
+
 Restart the server after changing settings.
 
 | Selection | Destination | Behavior |
 | --- | --- | --- |
-| Unset or `global` | `https://www.duolingo.com` | International client and 21 MCP tools, including the existing course switch |
+| Unset (environment only, no file) or `global` | `https://www.duolingo.com` | International client and 21 MCP tools, including the existing course switch |
 | `cn` | `https://www.duolingo.cn` | Eleven self-only read tools, no international fallback |
 | Any other value, including empty | None | Configuration error |
 
@@ -48,7 +55,7 @@ regard to case. Another requested username is refused before HTTP.
 | `languages` | `duolingo_get_languages` | `courses,currentCourseId` | Language names and codes. Uses the code when the title is absent |
 | `progress <abbr>` | `duolingo_get_language_progress` | `courses,currentCourseId` | All matching courses with their individual XP. No inferred levels or fluency |
 | `streak` | `duolingo_get_streak_info` | `streak` | Current days as `site_streak`. No inferred extension status |
-| `xp` | `duolingo_get_daily_xp_progress` | `xpGoal,xpGains` | `xp_goal`, `xp_today` and `gains_today` from Unix seconds, UTC+08:00 midnight through now |
+| `xp` | `duolingo_get_daily_xp_progress` | `xpGoal,xpGains` | `xp_goal`, `observed_xp_today`, `gains_today`, `coverage`, `as_of_unix_seconds`. Actual `xp_today` is null |
 | `health` | `duolingo_get_health` | `health` | Requires numeric `hearts` and `maxHearts`. JSON preserves reported flags and refill times |
 | `current-course-skills` | `duolingo_get_current_course_skills` | 2017 currentCourse mask below | Reported language pair and grouped skill records, including zero counts |
 | `learned-skills <abbr>` | `duolingo_get_learned_skills` | Same 2017 mask | Exact current target code only. Keeps groups and rows with finishedLevels > 0 |
@@ -75,6 +82,31 @@ social lists, shop, streak goals, voice discovery, audio
 and course switching are unavailable in CN. The shared CLI still lists the
 international commands. Unsupported reads return an error. CN registers no
 MCP tool for them and has no session, course-switch or XP submission path.
+
+## Phase C consumer migration
+
+Use `observed_xp_today` for the sum of returned rows from UTC+08:00 midnight
+through the inclusive cutoff. Repeated rows count individually. An empty
+sample sums to zero even when actual activity is unknown. Do not treat
+`xp_today: null` as zero, a missed goal or a broken streak. Calendar and daily
+progress both use one profile sample. Course Markdown includes the language
+pair and course ID, with unknown codes labelled where allowed by the view.
+
+For CN MCP calls check `isError` before parsing successful JSON text. Caught
+failures in either format include a plain error message and
+`structuredContent.code`. Codes include `INVALID_BODY` (a string where a
+profile object was expected), `IDENTITY`, `CHALLENGE`, `INVALID_FIELDS`,
+`AUTH`, `RATE_LIMIT`, `TRANSPORT`, `HTTP` and generic `REQUEST`. These classify
+local observations only. Protocol validation errors may have no code.
+On 429 stop requests and do not automatically retry. On auth failure check
+the local region and refresh credentials locally. Never paste tokens in chat.
+
+CN MCP cancellation detaches each waiter. The final cancellation aborts
+the active GET or retry delay. Independent SDK calls sharing that GET keep
+it alive. Global retains its existing MCP handling. Compared with the older
+international client, a 429 or a server delay over five seconds now ends that
+GET instead of automatically retrying or shortening a long delay. Neither
+region implements a shared cooldown.
 
 ## Source changes
 

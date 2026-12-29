@@ -1,23 +1,12 @@
-/**
- * Config file loader for the Duolingo CLI.
- *
- * Reads ~/.config/duolingo/config (or the path given) and applies its
- * credential and region entries to process.env, but only when
- * the variable is not already set. Environment variables always take
- * precedence. Other keys are ignored with a warning, so the file cannot
- * change the behaviour of Node or of child processes (e.g. NODE_OPTIONS).
- *
- * File format:
- *   # comment
- *   DUOLINGO_USERNAME=your_username
- *   DUOLINGO_JWT=your_jwt
- *   DUOLINGO_REGION=global
- *
- * The file holds secrets, so it is only read when nobody but its owner can
- * access it (e.g. mode 0600).
- */
-
-import { existsSync, readFileSync, statSync } from 'node:fs';
+/** Load a complete, explicitly scoped CLI credential tuple or fail closed. */
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readFileSync,
+} from 'node:fs';
+import { DuolingoAuthError } from '../client/errors.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -36,34 +25,40 @@ const KNOWN_KEYS = new Set([
   'DUOLINGO_REGION',
 ]);
 
-/**
- * Load the config file and apply entries to process.env.
- * Values already present in the environment are not overwritten.
- */
-export function loadConfigFile(path = defaultConfigFilePath()): void {
-  if (!existsSync(path)) return;
+function invalidConfig() {
+  return new DuolingoAuthError(
+    'Invalid or conflicting config. Set DUOLINGO_REGION, DUOLINGO_USERNAME and DUOLINGO_JWT together.',
+  );
+}
 
-  let content: string;
+function readConfig(path: string) {
+  let fd: number;
   try {
-    const stat = statSync(path);
-    if (!stat.isFile()) {
-      warn(`refusing to load config file ${path} because it is not a file.`);
-      return;
-    }
-    if (process.platform !== 'win32' && stat.mode & 0o077) {
-      const mode = (stat.mode & 0o777).toString(8);
-      warn(
-        `refusing to load config file ${path} because other users can access it (mode ${mode}). Run: chmod 0600 "${path}"`,
-      );
-      return;
-    }
-    content = readFileSync(path, 'utf8');
+    fd = openSync(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
   } catch (error) {
-    // fs always throws Error objects
-    warn(`unable to read config file ${path}: ${(error as Error).message}`);
-    return;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw new DuolingoAuthError('Cannot open config file.');
   }
+  try {
+    const stat = fstatSync(fd);
+    if (
+      !stat.isFile() ||
+      (process.platform !== 'win32' &&
+        (stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0))
+    )
+      throw invalidConfig();
+    return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
 
+export function loadConfigFile(path = defaultConfigFilePath()): void {
+  const content = readConfig(path);
+  if (content === undefined) return;
   const entries = new Map<string, string>();
   for (const raw of content.split('\n')) {
     const line = raw.trim();
@@ -77,17 +72,29 @@ export function loadConfigFile(path = defaultConfigFilePath()): void {
 
     if (!KNOWN_KEYS.has(key)) {
       warn(`ignoring unknown key ${key} in config file ${path}.`);
-    } else if (!entries.has(key)) {
+    } else {
+      if (entries.has(key) || !value) throw invalidConfig();
       entries.set(key, value);
     }
   }
-  const fileRegion = entries.get('DUOLINGO_REGION') ?? 'global';
-  const selected = process.env.DUOLINGO_REGION ?? fileRegion;
-  if (selected !== fileRegion) {
-    // Never migrate file credentials to a different API origin via a region override.
+  const envKeys = [...KNOWN_KEYS].filter((key) =>
+    Object.hasOwn(process.env, key),
+  );
+  if (!entries.size && !envKeys.length) return;
+  const region = entries.get('DUOLINGO_REGION');
+  if (
+    entries.size !== KNOWN_KEYS.size ||
+    (region !== 'global' && region !== 'cn')
+  )
+    throw invalidConfig();
+  if (envKeys.length) {
+    if (
+      process.env.DUOLINGO_REGION !== region ||
+      !process.env.DUOLINGO_USERNAME?.trim() ||
+      !process.env.DUOLINGO_JWT?.trim()
+    )
+      throw invalidConfig();
     return;
   }
-  for (const [key, value] of entries) {
-    if (!Object.hasOwn(process.env, key)) process.env[key] = value;
-  }
+  for (const [key, value] of entries) process.env[key] = value;
 }

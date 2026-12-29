@@ -11,11 +11,11 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
  * Uses InMemoryTransport to avoid any stdio or network I/O.
  * Both the client and server transports are closed after each call.
  */
-export async function callTool(
+export async function callResult(
   server: McpServer,
   toolName: string,
   args: Record<string, unknown> = {},
-): Promise<string> {
+) {
   const [serverTransport, clientTransport] =
     InMemoryTransport.createLinkedPair();
 
@@ -28,10 +28,17 @@ export async function callTool(
 
   try {
     const result = await client.callTool({ name: toolName, arguments: args });
-    const content = result.content as { type: string; text: string }[];
-    return content.map((c) => c.text).join('');
+    return result;
   } finally {
     await client.close();
     await serverTransport.close();
   }
+}
+
+export async function callTool(
+  ...args: Parameters<typeof callResult>
+): Promise<string> {
+  const result = await callResult(...args);
+  const content = result.content as { type: string; text: string }[];
+  return content.map((c) => c.text).join('');
 }

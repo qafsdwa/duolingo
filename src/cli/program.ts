@@ -5,7 +5,7 @@
  * its queries with the MCP tools. `duolingo mcp` starts the MCP server.
  *
  * Credentials come from DUOLINGO_USERNAME and DUOLINGO_JWT, or from the
- * config file ~/.config/duolingo/config (environment variables win).
+ * config file ~/.config/duolingo/config (complete same-region overrides only).
  */
 
 import { Command, CommanderError, Option } from 'commander';
@@ -77,7 +77,7 @@ export function buildProgram(options: CliOptions = {}): Command {
         'and switch your active course.\n' +
         'DUOLINGO_REGION=cn limits commands to user, courses, languages, progress, streak, xp, health, currencies, calendar, current-course-skills and learned-skills.\n' +
         'Credentials: DUOLINGO_USERNAME and DUOLINGO_JWT, from the environment or\n' +
-        '~/.config/duolingo/config (KEY=VALUE, mode 0600).',
+        '~/.config/duolingo/config (include DUOLINGO_REGION, KEY=VALUE, mode 0600).',
     )
     .version(version)
     .addOption(
@@ -130,7 +130,9 @@ export function buildProgram(options: CliOptions = {}): Command {
 
   program
     .command('xp')
-    .description('XP earned and lessons completed today')
+    .description(
+      'Daily XP (CN shows observed gains only, actual total unknown)',
+    )
     .action(() => show(dailyXpProgressView));
 
   program

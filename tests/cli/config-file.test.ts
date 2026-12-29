@@ -4,9 +4,9 @@
 
 import {
   chmodSync,
-  mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -99,74 +99,75 @@ describe('loadConfigFile', () => {
     expect(warnings()).toContain('ignoring unknown key __proto__');
   });
 
-  it.each([
-    ['cn', ''],
-    ['global', 'DUOLINGO_REGION=cn'],
-  ])(
-    'does not send file credentials to a different region (%s)',
-    (region, line) => {
-      process.env.DUOLINGO_REGION = region;
-      loadConfigFile(
-        writeConfig(
-          `${line}\nDUOLINGO_USERNAME=fixture\nDUOLINGO_JWT=synthetic`,
-        ),
-      );
+  const full = 'DUOLINGO_USERNAME=file\nDUOLINGO_REGION=cn\nDUOLINGO_JWT=first';
+
+  it.each(['DUOLINGO_REGION=cn', 'DUOLINGO_JWT=second', 'DUOLINGO_USERNAME='])(
+    'rejects duplicates %s',
+    (line) => {
+      expect(() => {
+        loadConfigFile(writeConfig(full + '\n' + line));
+      }).toThrow('config');
       expect(process.env.DUOLINGO_JWT).toBeUndefined();
-      expect(process.env.DUOLINGO_USERNAME).toBeUndefined();
     },
   );
 
-  it('keeps same-region environment values and the first file value', () => {
+  it('requires a complete matching environment or none', () => {
+    const path = writeConfig(full);
     process.env.DUOLINGO_REGION = 'cn';
+    expect(() => {
+      loadConfigFile(path);
+    }).toThrow('config');
     process.env.DUOLINGO_USERNAME = 'environment';
-    loadConfigFile(
-      writeConfig(
-        'DUOLINGO_USERNAME=file\nDUOLINGO_REGION=cn\nDUOLINGO_JWT=first\nDUOLINGO_JWT=second',
-      ),
-    );
-    expect(process.env.DUOLINGO_USERNAME).toBe('environment');
-    expect(process.env.DUOLINGO_JWT).toBe('first');
-  });
-
-  it('does not override existing environment variables', () => {
-    process.env.DUOLINGO_USERNAME = 'from-env';
-    process.env.DUOLINGO_REGION = 'global';
-    loadConfigFile(
-      writeConfig('DUOLINGO_USERNAME=from-file\nDUOLINGO_REGION=cn'),
-    );
-    expect(process.env.DUOLINGO_REGION).toBe('global');
-    expect(process.env.DUOLINGO_USERNAME).toBe('from-env');
-  });
-
-  it.skipIf(process.platform === 'win32')(
-    'refuses a file other users can read',
-    () => {
-      const path = writeConfig(
-        'DUOLINGO_JWT=secret\nDUOLINGO_REGION=cn',
-        0o644,
-      );
+    expect(() => {
       loadConfigFile(path);
-      expect(process.env.DUOLINGO_REGION).toBeUndefined();
-      expect(process.env.DUOLINGO_JWT).toBeUndefined();
-      expect(warnings()).toContain('other users can access it (mode 644)');
-      expect(warnings()).toContain(`chmod 0600 "${path}"`);
-    },
-  );
-
-  it('refuses a path that is not a file', () => {
-    const path = join(dir, 'config');
-    mkdirSync(path);
+    }).toThrow('config');
+    expect(process.env.DUOLINGO_JWT).toBeUndefined();
+    process.env.DUOLINGO_JWT = 'second';
     loadConfigFile(path);
-    expect(warnings()).toContain('because it is not a file');
+    expect(process.env.DUOLINGO_JWT).toBe('second');
+    process.env.DUOLINGO_REGION = 'global';
+    expect(() => {
+      loadConfigFile(path);
+    }).toThrow('config');
   });
 
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
-    'warns when the file cannot be read',
-    () => {
-      const path = writeConfig('DUOLINGO_JWT=secret', 0o000);
+  it.each([
+    'DUOLINGO_REGION=cn',
+    'DUOLINGO_USERNAME=file\nDUOLINGO_JWT=first',
+    full.replace('cn', 'bad'),
+    full.replace('first', ''),
+  ])('requires explicit complete file settings %s', (content) => {
+    expect(() => {
+      loadConfigFile(writeConfig(content));
+    }).toThrow('config');
+    expect(process.env.DUOLINGO_USERNAME).toBeUndefined();
+  });
+
+  it('rejects an empty file with implicit global credentials', () => {
+    process.env.DUOLINGO_USERNAME = 'environment';
+    process.env.DUOLINGO_JWT = 'second';
+    expect(() => {
+      loadConfigFile(writeConfig(''));
+    }).toThrow('config');
+  });
+
+  it('rejects untrusted files and unreadable paths', () => {
+    expect(() => {
+      loadConfigFile(dir);
+    }).toThrow('config');
+    const path = writeConfig(full, 0o644);
+    expect(() => {
       loadConfigFile(path);
-      expect(process.env.DUOLINGO_JWT).toBeUndefined();
-      expect(warnings()).toContain(`unable to read config file ${path}`);
-    },
-  );
+    }).toThrow('config');
+    const link = join(dir, 'link');
+    symlinkSync(path, link);
+    expect(() => {
+      loadConfigFile(link);
+    }).toThrow('config');
+    chmodSync(path, 0o600);
+    vi.spyOn(process, 'getuid').mockReturnValue(-1);
+    expect(() => {
+      loadConfigFile(path);
+    }).toThrow('config');
+  });
 });

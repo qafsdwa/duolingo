@@ -113,6 +113,8 @@ https.request = (options, respond) => {
           throttled: 429,
           redirect: 302,
           'global-redirect': 307,
+          'global-throttled': 429,
+          'global-long-wait': 503,
           unauthorized: 401,
           failure: 503,
         }[SCENARIO] ?? 200;
@@ -130,7 +132,10 @@ https.request = (options, respond) => {
       const res = Readable.from([Buffer.from(JSON.stringify(data))]);
       Object.assign(res, {
         statusCode,
-        headers: { location: 'https://redirect.invalid/', 'retry-after': '0' },
+        headers: {
+          location: 'https://redirect.invalid/',
+          'retry-after': SCENARIO === 'global-long-wait' ? '60' : '0',
+        },
       });
       respond(res);
       done();
