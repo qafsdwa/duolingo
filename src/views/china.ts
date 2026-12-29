@@ -1,4 +1,4 @@
-import type { ChinaProfile } from '../client/china.js';
+import { chinaLanguageCode, type ChinaProfile } from '../client/china.js';
 import { DuolingoClientError } from '../client/errors.js';
 import { bullet, plainText, type View } from './view.js';
 
@@ -51,6 +51,14 @@ export async function chinaCourses(
   };
 }
 
+function checkLanguage(code: string) {
+  if (!chinaLanguageCode.safeParse(code).success)
+    throw new DuolingoClientError(
+      'Unsupported CN language code.',
+      'INVALID_FIELDS',
+    );
+}
+
 async function languageCourses(cn: ChinaProfile, username?: string) {
   const { courses } = await cn.courses(username);
   return courses
@@ -60,6 +68,7 @@ async function languageCourses(cn: ChinaProfile, username?: string) {
       if (!abbreviation) {
         throw new DuolingoClientError('Missing CN course language.');
       }
+      checkLanguage(abbreviation);
       return { course: c, abbreviation };
     });
 }
@@ -87,6 +96,7 @@ export async function chinaProgress(
   cn: ChinaProfile,
   language: string,
 ): Promise<View> {
+  checkLanguage(language);
   const courses = await languageCourses(cn);
   const data = courses
     .filter(({ abbreviation }) => abbreviation === language)
@@ -152,6 +162,7 @@ export async function chinaSkills(
   username?: string,
   learnedLanguage?: string,
 ): Promise<View> {
+  if (learnedLanguage !== undefined) checkLanguage(learnedLanguage);
   const course = await cn.currentCourseSkills(username);
   const learned = learnedLanguage !== undefined;
   if (learned && learnedLanguage !== course.learningLanguage) {

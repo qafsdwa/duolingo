@@ -7,6 +7,10 @@
 
 import { setTimeout as delayUntilRetry } from 'node:timers/promises';
 import axios from 'axios';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { hasBlockScript } from './errors.js';
+
+export const globalReadCaller = new AsyncLocalStorage<AbortSignal>();
 
 /** Waits before the second and the third attempt; their count sets the retries. */
 const RETRY_DELAYS_MS = [1000, 3000];
@@ -26,7 +30,10 @@ const TRANSIENT_STATUSES = new Set([500, 502, 503, 504]);
 export function isTransientError(err: unknown): boolean {
   if (!axios.isAxiosError(err) || err.code === 'ERR_CANCELED') return false;
   if (!err.response) return true;
-  return TRANSIENT_STATUSES.has(err.response.status);
+  return (
+    !hasBlockScript(err.response.data) &&
+    TRANSIENT_STATUSES.has(err.response.status)
+  );
 }
 
 /**

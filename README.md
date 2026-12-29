@@ -71,6 +71,9 @@ CN daily XP reports `observed_xp_today` from returned rows, counting repeats.
 Actual `xp_today` is null even when the sample sum is zero. Check MCP `isError`
 and `structuredContent.code` before parsing successful JSON text. Both regions
 stop the current GET on 429 or a requested wait above five seconds.
+Stop on an explicit `blockScript` challenge (`CHALLENGE`). Pass language
+codes from `languages` unchanged to the CN selectors. The local syntax
+limit is 32 characters. Learned skills require the current course.
 The MCP server advertises only their matching tools. CN fields differ from
 the international results. See [CN compatibility](CN-COMPATIBILITY.md) for
 the field requirements, unsupported features and offline verification status.
@@ -548,6 +551,14 @@ const voices = await client.getLanguageVoices('es'); // ['beaes', 'juniores', ..
 const url = await client.buildAudioUrl('hola', 'es');
 const urlWithVoice = await client.buildAudioUrl('hola', 'es', 'beaes');
 ```
+
+Global daily XP uses the host’s local midnight through the current instant,
+including both endpoints. A streak update does not set the day boundary.
+Legacy profile reads require a positive safe integer ID and a username
+matching the request without regard to case. Invalid profiles are not cached.
+Global MCP marks invalid profile, challenge and rate-limit failures with
+`isError`. Voice discovery surfaces HTTP 429 without caching an empty list.
+Direct practice-session calls retain their existing nullable result.
 
 #### Error Handling
 

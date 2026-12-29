@@ -72,22 +72,11 @@ export async function dailyXpProgressView(): Promise<View> {
     'streakData',
   ]);
 
-  // Filter lessons to only those from today.
-  // Use streakData.updatedTimestamp as the "last midnight" reference.
-  const reportedTimestamp = dailyData.streakData.updatedTimestamp;
-  const reportedMidnight = new Date(reportedTimestamp * 1000);
-  reportedMidnight.setHours(0, 0, 0, 0);
-
-  const systemMidnight = new Date();
-  systemMidnight.setHours(0, 0, 0, 0);
-
-  // If reported midnight is in the future, fall back to system midnight
-  const cutoffMidnight =
-    reportedMidnight > systemMidnight ? systemMidnight : reportedMidnight;
-  const updateCutoff = Math.round(cutoffMidnight.getTime() / 1000);
-
+  // Global uses the host calendar day, independent of streak update time.
+  const now = Date.now();
+  const midnight = new Date(now).setHours(0, 0, 0, 0) / 1000;
   const lessonsToday = dailyData.xpGains.filter(
-    (lesson) => lesson.time > updateCutoff,
+    (lesson) => lesson.time >= midnight && lesson.time <= now / 1000,
   );
   const xpToday = lessonsToday.reduce((sum, l) => sum + l.xp, 0);
 

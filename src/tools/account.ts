@@ -45,8 +45,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ username, response_format }) =>
-      reply(() => userInfoView({ username }), response_format),
+    ({ username, response_format }, { signal }) =>
+      reply(signal, () => userInfoView({ username }), response_format),
   );
 
   server.registerTool(
@@ -60,7 +60,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ response_format }) => reply(settingsView, response_format),
+    ({ response_format }, { signal }) =>
+      reply(signal, settingsView, response_format),
   );
 
   server.registerTool(
@@ -75,8 +76,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ username, response_format }) =>
-      reply(() => streakInfoView({ username }), response_format),
+    ({ username, response_format }, { signal }) =>
+      reply(signal, () => streakInfoView({ username }), response_format),
   );
 
   server.registerTool(
@@ -90,7 +91,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: { ...READ_ONLY, idempotentHint: false },
     },
-    ({ response_format }) => reply(dailyXpProgressView, response_format),
+    ({ response_format }, { signal }) =>
+      reply(signal, dailyXpProgressView, response_format),
   );
 
   server.registerTool(
@@ -105,8 +107,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ username, response_format }) =>
-      reply(() => languagesView({ username }), response_format),
+    ({ username, response_format }, { signal }) =>
+      reply(signal, () => languagesView({ username }), response_format),
   );
 
   server.registerTool(
@@ -120,7 +122,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ response_format }) => reply(friendsView, response_format),
+    ({ response_format }, { signal }) =>
+      reply(signal, friendsView, response_format),
   );
 
   server.registerTool(
@@ -135,8 +138,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ username, response_format }) =>
-      reply(() => calendarView({ username }), response_format),
+    ({ username, response_format }, { signal }) =>
+      reply(signal, () => calendarView({ username }), response_format),
   );
 
   server.registerTool(
@@ -154,8 +157,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: { ...READ_ONLY, idempotentHint: false },
     },
-    ({ unit, response_format }) =>
-      reply(() => leaderboardView({ unit }), response_format),
+    ({ unit, response_format }, { signal }) =>
+      reply(signal, () => leaderboardView({ unit }), response_format),
   );
 
   server.registerTool(
@@ -170,8 +173,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ username, response_format }) =>
-      reply(() => coursesView({ username }), response_format),
+    ({ username, response_format }, { signal }) =>
+      reply(signal, () => coursesView({ username }), response_format),
   );
 
   server.registerTool(
@@ -200,6 +203,7 @@ export function registerAccountTools(server: McpServer): void {
     },
     ({ language_abbr, from_language, response_format }, { signal }) =>
       reply(
+        signal,
         () => switchCourseView({ language_abbr, from_language, signal }),
         response_format,
       ),
@@ -216,7 +220,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ response_format }) => reply(shopItemsView, response_format),
+    ({ response_format }, { signal }) =>
+      reply(signal, shopItemsView, response_format),
   );
 
   server.registerTool(
@@ -230,7 +235,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ response_format }) => reply(healthView, response_format),
+    ({ response_format }, { signal }) =>
+      reply(signal, healthView, response_format),
   );
 
   server.registerTool(
@@ -244,7 +250,8 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ response_format }) => reply(currenciesView, response_format),
+    ({ response_format }, { signal }) =>
+      reply(signal, currenciesView, response_format),
   );
 
   server.registerTool(
@@ -258,6 +265,7 @@ export function registerAccountTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ response_format }) => reply(streakGoalView, response_format),
+    ({ response_format }, { signal }) =>
+      reply(signal, streakGoalView, response_format),
   );
 }

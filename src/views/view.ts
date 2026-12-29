@@ -76,7 +76,7 @@ export function nonEmpty(value: string | null | undefined): string | undefined {
  */
 export function bullet(label: string, value: unknown): string[] {
   if (typeof value === 'number' || (typeof value === 'string' && value !== ''))
-    return [`- **${label}**: ${value}`];
+    return [`- **${label}**: ${plainText(value)}`];
   return [];
 }
 

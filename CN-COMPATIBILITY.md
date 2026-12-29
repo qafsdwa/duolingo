@@ -73,7 +73,16 @@ samples. This is account data with no legacy calendar or course guarantee.
 Unknown fields are dropped. Required fields that are missing or malformed
 produce errors. Optional fields are omitted when absent. Zero and false are
 valid values. The language code comes from `learningLanguage`, or `topic` on
-an explicit language course. Daily XP counts only supplied gains. It assumes
+an explicit language course. The language list and both selectors use the
+same case-sensitive syntax. The first segment has 2–8 ASCII letters, followed
+by optional hyphen-separated segments of 1–8 ASCII letters or digits, up to
+32 characters total. This is a local syntax limit, not a list of verified
+server codes. Unsupported targets fail the language list rather than being
+silently omitted. Use the exact returned value. Skill queries still require
+the current course. Display text replaces control characters with spaces.
+CN JSON preserves the original validated strings.
+
+Daily XP counts only supplied gains. It assumes
 a China calendar day and cannot establish whether the server supplied a full
 day of activity. A gain does not establish that a lesson was completed.
 
@@ -98,12 +107,16 @@ failures in either format include a plain error message and
 profile object was expected), `IDENTITY`, `CHALLENGE`, `INVALID_FIELDS`,
 `AUTH`, `RATE_LIMIT`, `TRANSPORT`, `HTTP` and generic `REQUEST`. These classify
 local observations only. Protocol validation errors may have no code.
-On 429 stop requests and do not automatically retry. On auth failure check
+An explicit top-level `blockScript` produces `DuolingoCaptchaError` with
+code `CHALLENGE` before identity checks or retries, even on HTTP 403 or 503.
+Stop on a challenge. On 429 stop requests and do not automatically retry. On auth failure check
 the local region and refresh credentials locally. Never paste tokens in chat.
 
 CN MCP cancellation detaches each waiter. The final cancellation aborts
 the active GET or retry delay. Independent SDK calls sharing that GET keep
-it alive. Global retains its existing MCP handling. Compared with the older
+it alive. Global MCP cancellation stops individual GETs and their retry
+waits. Shared current-course fetches may finish for other callers. POST and
+PATCH are outside this cancellation mechanism. Compared with the older
 international client, a 429 or a server delay over five seconds now ends that
 GET instead of automatically retrying or shortening a long delay. Neither
 region implements a shared cooldown.

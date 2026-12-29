@@ -41,6 +41,11 @@ Credentials:
   CN MCP cancellation detaches one caller. The last cancellation stops the
   shared request or backoff. Both regions stop a GET on transport cancellation,
   429 or Retry-After above five seconds. There is no shared cooldown.
+- A top-level `blockScript` stops GET retries. CN reports `CHALLENGE`
+  without echoing the response. Stop requests and review manually.
+- Global legacy profile reads check ID shape and username before caching.
+  Individual Global MCP GETs honor cancellation, including retry waits.
+  Shared current-course reads may continue. Cancellation cannot undo writes.
 - The requests carry the User-Agent of a desktop browser.
 - In the Docker MCP Toolkit, the credentials are secrets of Docker Desktop that
   the gateway passes to the container as environment variables.

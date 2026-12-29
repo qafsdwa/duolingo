@@ -219,7 +219,13 @@ describe('DuolingoClient', () => {
       const responses = new Map([
         ['/users/testuser', { status: 200, data: MOCK_USER_DATA }],
         ['/users/TestUser', { status: 200, data: MOCK_USER_DATA }],
-        ['/users/other', { status: 200, data: MOCK_USER_DATA }],
+        [
+          '/users/other',
+          {
+            status: 200,
+            data: { ...MOCK_USER_DATA, username: 'other', id: 99 },
+          },
+        ],
       ]);
       const client = makeClientWithMockHttp(responses);
       const mockGet = (
@@ -574,7 +580,16 @@ describe('DuolingoClient', () => {
 
     it('clears the whole cache with invalidateCache() without username', async () => {
       const client = makeClientWithMockHttp(
-        new Map([['/users/', { status: 200, data: MOCK_USER_DATA }]]),
+        new Map([
+          ['/users/testuser', { status: 200, data: MOCK_USER_DATA }],
+          [
+            '/users/otheruser',
+            {
+              status: 200,
+              data: { ...MOCK_USER_DATA, username: 'otheruser', id: 99 },
+            },
+          ],
+        ]),
       );
       await client.getUserData();
       await client.getUserData('otheruser');
@@ -1321,4 +1336,69 @@ describe('getClient', () => {
     const c2 = getClient();
     expect(c1).not.toBe(c2);
   });
+});
+
+it.each(
+  [
+    '<html>private</html>',
+    null,
+    [],
+    {},
+    { id: 1 },
+    { id: 0, username: 'testuser' },
+    { id: 1, username: 'wrong' },
+    { id: 1, username: 'testuser', error: 'private' },
+  ].map((data) => ({ data })),
+)('rejects malformed profiles before caching ($data)', async ({ data }) => {
+  const client = makeClientWithMockHttp(new Map());
+  const valid = { id: 7, username: 'TestUser', extra: 'kept' };
+  const get = httpMock(client)
+    .get.mockResolvedValueOnce({ data })
+    .mockResolvedValue({ data: valid });
+  await expect(client.getUserData()).rejects.toMatchObject({
+    code: 'INVALID_BODY',
+  });
+  expect(await client.getUserData()).toEqual(valid);
+  expect(await client.getUserData()).toEqual(valid);
+  expect(get).toHaveBeenCalledTimes(2);
+});
+it('does not cache a throttled voice lookup or retry its POST', async () => {
+  const client = makeClientWithMockHttp(
+    new Map([
+      ['/users/testuser', { status: 200, data: MOCK_USER_DATA }],
+      ['/sessions', { status: 429, data: {} }],
+    ]),
+  );
+  await expect(client.getLanguageVoices('fr')).rejects.toMatchObject({
+    code: 'RATE_LIMIT',
+  });
+  const post = httpMock(client).post;
+  expect(post).toHaveBeenCalledTimes(1);
+  post.mockResolvedValueOnce({
+    status: 200,
+    data: {
+      challenges: [{ tts: 'https://d1vq87e9lcf771.cloudfront.net/beafr/abc' }],
+    },
+  });
+  expect(await client.getLanguageVoices('fr')).toEqual(['beafr']);
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
+it('rejects a successful challenge before caching a Global profile', async () => {
+  const client = makeClientWithMockHttp(new Map());
+  const get = httpMock(client)
+    .get.mockResolvedValueOnce({
+      data: { ...MOCK_USER_DATA, blockScript: 'private' },
+    })
+    .mockResolvedValue({ data: MOCK_USER_DATA });
+  await expect(client.getUserData()).rejects.toThrow(DuolingoCaptchaError);
+  expect(await client.getUserData()).toEqual(MOCK_USER_DATA);
+  expect(get).toHaveBeenCalledTimes(2);
+});
+it('keeps the legacy direct session fallback on 429', async () => {
+  const client = makeClientWithMockHttp(
+    new Map([['/sessions', { status: 429, data: {} }]]),
+  );
+  expect(await client.getGlobalPracticeSession('fr', 'en')).toBeNull();
+  expect(httpMock(client).post).toHaveBeenCalledTimes(1);
 });

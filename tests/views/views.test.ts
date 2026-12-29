@@ -243,7 +243,7 @@ describe('account views', () => {
       getUserData: { id: 1 },
       getUserDataById: {
         xpGoal: 0,
-        // A timestamp in the future falls back to the system midnight
+        // A future streak timestamp does not change the day boundary
         streakData: { updatedTimestamp: now + 3 * 86400 },
         xpGains: [
           { time: now, xp: 15 },
@@ -969,3 +969,33 @@ describe('languagesView', () => {
     ]);
   });
 });
+
+it.each([0, 3600, 86399])(
+  'uses local midnight through second %i despite stale streak updates and unordered rows',
+  async (elapsed) => {
+    const midnight = new Date(2026, 11, 30).getTime() / 1000;
+    vi.spyOn(Date, 'now').mockReturnValue((midnight + elapsed) * 1000);
+    const today = [
+      { time: midnight + elapsed, xp: 2 },
+      { time: midnight, xp: 3 },
+      { time: midnight + Math.max(0, elapsed - 1), xp: 4 },
+    ];
+    mockClient({
+      getUserData: { id: 1 },
+      getUserDataById: {
+        xpGoal: 5,
+        streakData: { updatedTimestamp: midnight - 100 },
+        xpGains: [
+          { time: midnight - 10, xp: 9 },
+          ...today,
+          { time: midnight + elapsed + 1, xp: 20 },
+        ],
+      },
+    });
+    expect((await dailyXpProgressView()).data).toEqual({
+      xp_goal: 5,
+      xp_today: 9,
+      lessons_today: today,
+    });
+  },
+);

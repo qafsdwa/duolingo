@@ -113,7 +113,11 @@ at least one finished level. Calendar shows returned XP by UTC+08:00 day,
 with no guaranteed range or course and unknown gaps. Course switching and practice sessions are disabled.
 Daily CN XP is the observed sample sum (`observed_xp_today`), with actual
 `xp_today` unknown (null). Check MCP `isError` before parsing success text.
-Both regions stop the GET on 429 or Retry-After over five seconds.
+Pass CN language codes unchanged from the language list (32 characters
+maximum). Stop on a challenge. Both regions stop the GET on 429 or
+Retry-After over five seconds. International daily XP uses the container’s
+local midnight through now. International voice discovery reports 429
+without caching an empty list.
 Pass all three settings together. A mounted CLI config requires an explicit
 region and both credentials. Only a complete same-region environment overrides it.
 The full tool table below describes the international default.

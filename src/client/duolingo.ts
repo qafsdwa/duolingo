@@ -8,6 +8,8 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import {
   DuolingoAuthError,
+  DuolingoCaptchaError,
+  hasBlockScript,
   DuolingoClientError,
   DuolingoNotFoundError,
   httpStatus,
@@ -22,7 +24,7 @@ import {
 } from './tts.js';
 import { findCourse, isSameCourse } from './courses.js';
 import { ChinaProfile } from './china.js';
-import { withRetries } from './retry.js';
+import { globalReadCaller, withRetries } from './retry.js';
 import type {
   DuolingoCourse,
   DuolingoCurrentCourse,
@@ -130,7 +132,25 @@ export class DuolingoClient {
     if (cached) return cached;
 
     const url = `${BASE_URL}/users/${encodeURIComponent(target)}`;
-    const resp = await this.makeRequest<DuolingoUserData>(url);
+    const resp = await this.makeRequest<DuolingoUserData | null>(url);
+    if (hasBlockScript(resp)) throw new DuolingoCaptchaError();
+    if (
+      resp === null ||
+      typeof resp !== 'object' ||
+      Array.isArray(resp) ||
+      !Number.isSafeInteger(resp.id) ||
+      resp.id <= 0 ||
+      typeof resp.username !== 'string' ||
+      !resp.username.trim() ||
+      resp.username.toLowerCase() !== target.toLowerCase() ||
+      resp.error != null ||
+      resp.errors != null
+    ) {
+      throw new DuolingoClientError(
+        'Invalid Global profile response.',
+        'INVALID_BODY',
+      );
+    }
     this.userDataCache.set(target, resp);
     return resp;
   }
@@ -354,9 +374,10 @@ export class DuolingoClient {
       return [...cached];
     }
 
-    const session = await this.getGlobalPracticeSession(
+    const session = await this.practiceSession(
       langAbbr,
       await this.getFromLanguage(langAbbr),
+      true,
     );
 
     const voices = session ? collectSessionVoices(session) : new Set<string>();
@@ -392,6 +413,14 @@ export class DuolingoClient {
     langAbbr: string,
     fromLanguage: string,
   ): Promise<DuolingoSessionResponse | null> {
+    return this.practiceSession(langAbbr, fromLanguage, false);
+  }
+
+  private async practiceSession(
+    langAbbr: string,
+    fromLanguage: string,
+    discoverVoices: boolean,
+  ) {
     const url = `${BASE_URL}/2017-06-30/sessions`;
     const data: DuolingoSessionRequest = {
       fromLanguage,
@@ -410,7 +439,8 @@ export class DuolingoClient {
       );
     } catch (err) {
       const status = httpStatus(err);
-      if (status === undefined) throw toRequestError(err);
+      if (status === undefined || (discoverVoices && status === 429))
+        throw toRequestError(err);
       // Surface auth errors so callers know credentials are invalid
       if (status === 401 || status === 403) {
         throw new DuolingoAuthError(
@@ -497,12 +527,13 @@ export class DuolingoClient {
     langAbbr: string,
   ): Promise<DuolingoCurrentCourse | null> {
     // A failed fetch is not cached, so the next call tries again.
-    this.currentCourseCache ??= this.fetchCurrentCourse().catch(
-      (err: unknown) => {
+    // A single MCP caller cannot cancel the shared course promise.
+    this.currentCourseCache ??= globalReadCaller
+      .exit(() => this.fetchCurrentCourse())
+      .catch((err: unknown) => {
         this.currentCourseCache = null;
         throw err;
-      },
-    );
+      });
     const course = await this.currentCourseCache;
     if (!course) return null;
     const wanted = langAbbr === 'zs' ? 'zh' : langAbbr;
@@ -664,9 +695,14 @@ export class DuolingoClient {
   private async makeRequest<T>(url: string): Promise<T> {
     try {
       const http = this.international();
-      const resp = await withRetries(() =>
-        http.get<T>(url, { signal: AbortSignal.timeout(10_000) }),
-      );
+      const caller = globalReadCaller.getStore();
+      const resp = await withRetries(() => {
+        const timeout = AbortSignal.timeout(10_000);
+        return http.get<T>(url, {
+          signal: caller ? AbortSignal.any([caller, timeout]) : timeout,
+        });
+      }, caller);
+      caller?.throwIfAborted();
       return resp.data;
     } catch (err) {
       throw toRequestError(err);

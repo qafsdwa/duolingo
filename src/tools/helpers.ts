@@ -5,6 +5,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { DuolingoClientError } from '../client/errors.js';
+import { globalReadCaller } from '../client/retry.js';
 import { renderView, type ResponseFormat, type View } from '../views/view.js';
 
 // ---------------------------------------------------------------------------
@@ -62,14 +63,20 @@ export function handleError(err: unknown): string {
 
 /** Build the view and render it as the text reply of a tool. */
 export async function reply(
+  signal: AbortSignal,
   load: () => Promise<View>,
   format: ResponseFormat = 'markdown',
 ): Promise<CallToolResult> {
   let text: string;
   try {
-    text = renderView(await load(), format);
+    text = renderView(await globalReadCaller.run(signal, load), format);
   } catch (err) {
     text = handleError(err);
+    if (
+      err instanceof DuolingoClientError &&
+      ['INVALID_BODY', 'RATE_LIMIT', 'CHALLENGE'].includes(err.code)
+    )
+      return { isError: true, content: [{ type: 'text', text }] };
   }
   return { content: [{ type: 'text', text }] };
 }

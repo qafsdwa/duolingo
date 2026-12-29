@@ -82,8 +82,9 @@ export function registerLanguageTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ language_name, username, response_format }) =>
+    ({ language_name, username, response_format }, { signal }) =>
       reply(
+        signal,
         () => languageDetailsView({ language_name, username }),
         response_format,
       ),
@@ -101,8 +102,12 @@ export function registerLanguageTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ language_abbr, response_format }) =>
-      reply(() => languageProgressView({ language_abbr }), response_format),
+    ({ language_abbr, response_format }, { signal }) =>
+      reply(
+        signal,
+        () => languageProgressView({ language_abbr }),
+        response_format,
+      ),
   );
 
   for (const [name, title, description, view] of LANGUAGE_QUERY_TOOLS) {
@@ -118,8 +123,8 @@ export function registerLanguageTools(server: McpServer): void {
         },
         annotations: READ_ONLY,
       },
-      ({ language_abbr, username, response_format }) =>
-        reply(() => view({ language_abbr, username }), response_format),
+      ({ language_abbr, username, response_format }, { signal }) =>
+        reply(signal, () => view({ language_abbr, username }), response_format),
     );
   }
 
@@ -142,8 +147,9 @@ export function registerLanguageTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ language_abbr, username, filter, response_format }) =>
+    ({ language_abbr, username, filter, response_format }, { signal }) =>
       reply(
+        signal,
         () => topicsView({ language_abbr, username, filter }),
         response_format,
       ),
@@ -161,8 +167,12 @@ export function registerLanguageTools(server: McpServer): void {
       },
       annotations: READ_ONLY,
     },
-    ({ language_abbr, response_format }) =>
-      reply(() => languageVoicesView({ language_abbr }), response_format),
+    ({ language_abbr, response_format }, { signal }) =>
+      reply(
+        signal,
+        () => languageVoicesView({ language_abbr }),
+        response_format,
+      ),
   );
 
   server.registerTool(
@@ -194,7 +204,7 @@ export function registerLanguageTools(server: McpServer): void {
       },
       annotations: { ...READ_ONLY, idempotentHint: false },
     },
-    ({ word, language_abbr, voice, random }) =>
-      reply(() => audioUrlView({ word, language_abbr, voice, random })),
+    ({ word, language_abbr, voice, random }, { signal }) =>
+      reply(signal, () => audioUrlView({ word, language_abbr, voice, random })),
   );
 }

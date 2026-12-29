@@ -1,4 +1,4 @@
-import { chinaCaller } from '../client/china.js';
+import { chinaCaller, chinaLanguageCode } from '../client/china.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { getClient } from '../client/duolingo.js';
@@ -130,7 +130,7 @@ export function registerChinaTools(server: McpServer): void {
         description: `${title} for the authenticated CN account only. Use duolingo_get_languages for codes.`,
         inputSchema: z.strictObject({
           username: usernameField,
-          language_abbr: z.string().min(2).max(5),
+          language_abbr: chinaLanguageCode,
           response_format: ResponseFormatSchema,
         }),
         annotations: READ_ONLY,

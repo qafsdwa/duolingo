@@ -294,7 +294,7 @@ it('shares only simultaneous identical reads per instance and clears failures', 
 });
 
 it('rejects challenge and error envelopes even with matching fields', async () => {
-  for (const key of ['error', 'errors', 'blockScript']) {
+  for (const key of ['error', 'errors']) {
     payload = { ...identity, gems: 1, lingots: 2, [key]: 'private' };
     expect(await query('currencies')).toBe(
       'Error: CN returned an error or challenge.',
@@ -545,4 +545,91 @@ it('preserves reported null skill counts as unknown and does not infer learned s
       }),
     ),
   ).toMatchObject({ skills: [[skill]] });
+});
+
+it.each([200, 302, 401, 403, 429, 503])(
+  'classifies explicit challenges before identity or retries (%i)',
+  async (status) => {
+    for (const data of [
+      { blockScript: 'private' },
+      { ...identity, blockScript: 'private' },
+      { id: 99, blockScript: null },
+    ]) {
+      payload =
+        status === 200
+          ? data
+          : Object.assign(new Error('private'), {
+              isAxiosError: true,
+              response: { status, data, headers: { 'retry-after': '0' } },
+            });
+      const before = requests;
+      const r = await callResult(createServer(), 'duolingo_get_health');
+      expect(r.isError).toBe(true);
+      expect(r.structuredContent).toEqual({ code: 'CHALLENGE' });
+      expect(JSON.stringify(r)).not.toContain('private');
+      expect(requests - before).toBe(1);
+      await expect(getClient().cn!.health()).rejects.toMatchObject({
+        name: 'DuolingoCaptchaError',
+        code: 'CHALLENGE',
+      });
+      expect(requests - before).toBe(2);
+    }
+  },
+);
+
+it('round trips a synthetic language tag across both selectors', async () => {
+  const tag = 'zh-Hans';
+  payload = {
+    ...identity,
+    courses: [{ ...course, topic: tag }],
+    currentCourse: { ...currentCourse, learningLanguage: tag },
+  };
+  const [listed] = JSON.parse(
+    await query('languages', { response_format: 'json' }),
+  );
+  expect(listed.abbreviation).toBe(tag);
+  for (const tool of ['language_progress', 'learned_skills']) {
+    expect(await query(tool, { language_abbr: listed.abbreviation })).toContain(
+      tag,
+    );
+  }
+});
+it.each([
+  'a',
+  'en--US',
+  'en/US',
+  'en-123456789',
+  'en-Abcd-Abcd-Abcd-Abcd-Abcd-Abcd-Abcd',
+])('rejects unsupported language syntax %s', async (tag) => {
+  payload = { ...identity, courses: [{ ...course, topic: tag }] };
+  expect(
+    (await callResult(createServer(), 'duolingo_get_languages')).isError,
+  ).toBe(true);
+  expect(
+    (
+      await callResult(createServer(), 'duolingo_get_language_progress', {
+        language_abbr: tag,
+      })
+    ).isError,
+  ).toBe(true);
+  expect(requests).toBe(1);
+});
+it('keeps course values intact in JSON but removes controls from text', async () => {
+  const value = '课程🎵\x1b[31m\x85A';
+  payload = {
+    ...identity,
+    currentCourseId: value,
+    fromLanguage: value,
+    learningLanguage: value,
+    courses: [course],
+  };
+  for (const tool of ['user_info', 'courses']) {
+    const md = await query(tool);
+    expect(md).toContain('课程🎵 [31m A');
+    expect(md.replaceAll('\n', '')).not.toMatch(/\p{Cc}/u);
+    expect(
+      JSON.parse(await query(tool, { response_format: 'json' }))
+        .currentCourseId,
+    ).toBe(value);
+  }
 });

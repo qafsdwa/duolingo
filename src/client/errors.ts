@@ -38,7 +38,8 @@ export class DuolingoCaptchaError extends DuolingoClientError {
   constructor() {
     super(
       'Request was blocked by Duolingo CAPTCHA. ' +
-        'Try refreshing your JWT token by logging in again in your selected region.',
+        'Stop requests. Do not retry automatically.',
+      'CHALLENGE',
     );
     this.name = 'DuolingoCaptchaError';
   }
@@ -64,6 +65,14 @@ export function httpStatus(err: unknown): number | undefined {
   return axios.isAxiosError(err) ? err.response?.status : undefined;
 }
 
+export function hasBlockScript(data: unknown): boolean {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    Object.hasOwn(data, 'blockScript')
+  );
+}
+
 // Never propagate Axios objects, request URLs, response bodies or headers.
 export function toRequestError(err: unknown): DuolingoClientError {
   if (err instanceof DuolingoClientError) return err;
@@ -74,15 +83,11 @@ export function toRequestError(err: unknown): DuolingoClientError {
       'TRANSPORT',
     );
   }
+  if (axios.isAxiosError<unknown>(err) && hasBlockScript(err.response?.data)) {
+    return new DuolingoCaptchaError();
+  }
   if (status >= 300 && status < 400) {
     return new DuolingoClientError('Duolingo redirect refused.');
-  }
-  if (
-    status === 403 &&
-    axios.isAxiosError<{ blockScript?: unknown } | null | undefined>(err) &&
-    err.response?.data?.blockScript != null
-  ) {
-    return new DuolingoCaptchaError();
   }
   if (status === 401 || status === 403) {
     return new DuolingoAuthError(

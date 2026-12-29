@@ -3,6 +3,8 @@ import type { AxiosInstance } from 'axios';
 import { z } from 'zod';
 import {
   DuolingoAuthError,
+  DuolingoCaptchaError,
+  hasBlockScript,
   DuolingoClientError,
   toRequestError,
 } from './errors.js';
@@ -13,11 +15,14 @@ const text = z
   .string()
   .min(1)
   .regex(/^\S(?:.*\S)?$/);
+export const chinaLanguageCode = z
+  .string()
+  .max(32)
+  .regex(/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/);
 const identity = z.object({ id: count.positive(), username: text });
 const envelope = z.object({
   error: z.never().optional(),
   errors: z.never().optional(),
-  blockScript: z.never().optional(),
 });
 const summary = identity.extend({
   currentCourseId: text.optional(),
@@ -57,7 +62,7 @@ const skill = z.object({
 });
 const current = z.object({
   currentCourse: z.object({
-    learningLanguage: text,
+    learningLanguage: chinaLanguageCode,
     fromLanguage: text,
     skills: z.array(z.array(skill)),
   }),
@@ -174,6 +179,7 @@ export class ChinaProfile {
         'Invalid CN response body. Expected a profile object.',
         'INVALID_BODY',
       );
+    if (hasBlockScript(data)) throw new DuolingoCaptchaError();
     const user = identity.safeParse(data);
     if (
       !user.success ||
