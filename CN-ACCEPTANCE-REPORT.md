@@ -45,7 +45,7 @@ ChatGPT now discovers all 11 CN MCP tools. The four previously pending tools wer
 
 ## 2026-12-30 Final Sprint: release gate
 
-Runtime source: . Candidate patch SHA-256: .
+Runtime source: 95014a0a267e0b491dd6efbf22b8a0c87da018c3. Candidate patch SHA-256: be7a34460d7e22ecaebccb0837118c8eb60ac6f47004584294a2a7fd0ccc7775.
 
 - Developer regression: 588 checks in each of UTC and Asia/Shanghai, original four coverage thresholds 100%, TypeScript/lint/format/build and 10 synthetic CLI/stdio checks PASS. Coverage includes guarded live tests; these are not real-network results.
 - Independent review: corrected rate-limit/authentication header gate (including slow, cancelled, oversized and compressed responses), partial-response handling, SDK type compatibility, bounded paging and misleading UX. Independent recheck passed those regressions; UX exercised 48 synthetic MCP and 14 CLI calls.
