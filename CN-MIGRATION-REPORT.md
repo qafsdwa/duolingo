@@ -27,3 +27,7 @@
 - 暂缓语言详情、topics、商店、连胜明细、路径、词汇、语音、社交。相应字段不足以证明等级、复习分类、币种、购买状态或其他业务语义。CN 不提供 learned-lexemes POST、会话或切课入口。
 
 [离线验收记录](CN-ACCEPTANCE-REPORT.md)列出验证方法和未验项。
+
+## Final Sprint candidate (2026-12-30)
+
+19 CN tools: 13 preserved plus settings, streak goal, friends (own following first page), language details, topics and shop catalogue. Global retains 21. Of the upstream 21, 16 have a CN counterpart (some partial); three CN-specific tools supplement these: current course skills, XP summaries and course path. Course switching is intentionally excluded (write); leaderboard, known words, voices and audio are not verified/supported. Active Level and session counts are experimental and excluded after live deadline failures. No real-account write or credential exposure. My English may consume verified bounded course progress and XP records; do not import guessed vocabulary or infer mastery or actual study duration.

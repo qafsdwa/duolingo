@@ -27,7 +27,7 @@
       "environmentVariables": [
         {
           "name": "DUOLINGO_REGION",
-          "description": "global (default without a file) or cn (11 self-only reads in this fork). Set with both credentials. A config file requires an explicit matching region.",
+          "description": "global (default without a file) or cn (19 read-only tools in this local build, paged calendar and XP gains, no words or TTS). Set with both credentials. A config file requires an explicit matching region.",
           "isRequired": false,
           "isSecret": false
         },

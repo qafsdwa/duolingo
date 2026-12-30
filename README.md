@@ -61,16 +61,38 @@ The default is `global` (`https://www.duolingo.com`). Only `cn` selects
 `https://www.duolingo.cn`. Other values fail. Use credentials for the selected
 site. There is no automatic region detection or fallback.
 
-CN supports the signed-in account only. The eleven read-only commands are
-`user`, `courses`, `languages`, `progress <abbr>`, `streak`, `xp`, `health`,
-`currencies`, `current-course-skills`, `learned-skills <abbr>` and `calendar`.
-Skills show reported counts for the current course only. Learned requires
-`finishedLevels > 0`. Calendar groups the returned XP sample by UTC+08:00
-date. Gaps are unknown and there is no course or completeness guarantee.
+The local CN candidate exposes **19 read-only tools**. The 13 previously
+accepted commands are `user`, `courses`, `languages`, `progress <abbr>`,
+`streak`, `xp`, `health`, `currencies`, `current-course-skills`,
+`learned-skills <abbr>`, `calendar`, `xp-summaries <YYYY-MM-DD>` and
+`course-path`. The six additions are `settings`,
+`streak-goal`, `language <name>`, `topics <abbr>`, `friends` and `shop`.
+Dot verified 19 of 20 candidate reads through isolated, read-only MCP,
+including shop after the empty-name fix.
+
+Use `duolingo_get_course_path` (CLI `course-path`) to list the current course's
+sections. Pass a reported `section_index` (CLI `--section-index`) to see units
+and their teaching objectives where supplied. The experimental Level request
+repeatedly timed out, even with fewer fields. The precise active Level and its
+session counts are unavailable. Completed units do not identify the next lesson.
+
+Local pages use `--offset` and `--limit` (1–20) for selected units,
+skills, topics, shop, calendar days, daily gains and optional language XP pages.
+Skill filters use reported finished levels only. Friends shows at most five following entries
+with cumulative XP. Shop reports catalogue prices. Missing, null and exactly empty names map to null. CN has no words,
+leaderboard, review history, TTS, direct export or course switch. No third-party profile queries.
+
+XP summaries use recent UTC date keys. Gaps, retention and duration units
+are unknown. Calendar groups the returned gains sample by UTC+08:00 date.
 CN daily XP reports `observed_xp_today` from returned rows, counting repeats.
-Actual `xp_today` is null even when the sample sum is zero. Check MCP `isError`
-and `structuredContent.code` before parsing successful JSON text. Both regions
+Actual `xp_today` is null even when the sample sum is zero.
+In CLI and MCP, `days` and `gains_today` now default to 10 rows.
+Follow `next_offset` until null. The observed XP sum and calendar bounds
+cover all matching rows, even off the page. The SDK `cn.dailyXp()` still
+returns the full validated sample. Check MCP `isError` before parsing JSON.
+Protocol errors may lack `structuredContent.code`. Both regions
 stop the current GET on 429 or a requested wait above five seconds.
+CN blocks further dispatch at 401, 403 or 429 headers.
 Stop on an explicit `blockScript` challenge (`CHALLENGE`). Pass language
 codes from `languages` unchanged to the CN selectors. The local syntax
 limit is 32 characters. Learned skills require the current course.

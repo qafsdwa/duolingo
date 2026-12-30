@@ -4,6 +4,43 @@
 
 **建议先做两件事。** 复用已验证的课程快照，按课程 ID 展示同一目标语的不同来源、XP 和当前状态。由 Dot 优先确认是否已有当前课程技能的 CN 结构证据。它同时决定 topics、learned-skills、进度计数和词汇查询的可行性。历史 XP 先评估已有响应覆盖的日期范围。此轮无需增加 POST、切课或重复测七个基础工具。
 
+## Final Sprint 候选 · 2026-12-30
+
+
+以下状态优先于后文的历史结论。参见[实测结构](CN-WEB-API-EVIDENCE-20261230.md)与[既有 13 项验收](CN-STUDY-HISTORY-FINAL-SUMMARY.md)。据 Dot 反馈，隔离只读 MCP 实测通过 19/20。商店修正空名称处理后通过，其他标签校验不变。CN 保留原有 13 项和新增 6 项，共 16 个原名和 3 个专用工具。Global 保留 21 项。本次打包仅用合成数据验证。
+
+下表沿用原表编号。除 `duolingo_switch_course` 外，工具名省略 `duolingo_get_`。具体命令、SDK 和分页见[使用说明](../../CN-COMPATIBILITY.md)。
+
+| # | 原工具 | CN 候选范围 |
+|---|---|---|
+| 01 | `user_info` | 部分，双身份校验的本人摘要 |
+| 02 | `settings` | 新增部分，六项布尔偏好，缺失或 null 未知，不含邮箱、设备授权或 notify_comment |
+| 03 | `streak_info` | 扩展，保留 site_streak，直接报告当前、最久、上一次的可空长度和日期，不推算连续时长 |
+| 04 | `daily_xp_progress` | 部分，北京日内已返回增量之和，明细本地分页，实际总量未知 |
+| 05 | `languages` | 支持本人语言名称与代码列表，缺标题时各格式均用语言代码作为名称 |
+| 06 | `courses` | 部分，本人课程、可选当前 ID 和已报告字段 |
+| 07 | `duolingo_switch_course` | 禁用，账号写入 |
+| 08 | `friends` | 新增部分，本人关注首屏至多 5 行，固定本人 viewer，公开名称与累计 XP，未验游标翻页或互关 |
+| 09 | `calendar` | 部分，北京日增量样本，按日期倒序本地分页，缺日未知，无课程归因 |
+| 10 | `leaderboard` | 禁用，关注首屏无法证明排名、周/月或联赛语义 |
+| 11 | `shop_items` | 新增部分，市场目录局部分页，保留币种代码，不含库存、购买或资格 |
+| 12 | `health` | 支持本人心数与已报告标记 |
+| 13 | `currencies` | 支持本人两项余额 |
+| 14 | `streak_goal` | 新增部分，校验目标 owner，报告活动标记、上次达成值和下次选择。样本检查点为空，不解释元素 |
+| 15 | `language_details` | 新增部分，精确名称匹配本人课程，保留多来源与 ID，当前 ID 不一致时未知 |
+| 16 | `language_progress` | 部分，同目标语分课程 XP，可选分页，无等级、流利度或掌握度 |
+| 17 | `topics` | 新增部分，当前技能标题与进度，保留分组与顺序。known 为完成等级正数，unknown 为零，两者均排除空值，拒绝 golden/reviewable |
+| 18 | `known_words` | 禁用，支持目录按目标查来源，中文→英语未列入，未调用 learned-lexemes、计数或练习 POST |
+| 19 | `learned_skills` | 部分，当前课程正数完成等级，按原组分页 |
+| 20 | `language_voices` | 禁用，无独立只读声线目录，不创建会话 |
+| 21 | `audio_url` | 禁用，无独立 URL 契约，不拼接 CDN 地址 |
+
+CN 专用的 `current_course_skills`、`course_path`、`xp_summaries` 延续原能力。
+
+通过 `course_path` 可读取当前课程的 Section，指定 `section_index` 后可查看 Unit 和服务端提供的教学目标，空值表示未知。实验性 `course_level_progress` 早先的原始 GET 200 仅证明响应结构。宽字段请求两次在 10 秒超时，另一次诊断在 25 秒超时。冷却后精简字段仍返回 DEADLINE。MCP、CLI 与 SDK 均不提供此功能。精确活动关卡位置和该关卡的会话计数不可用，不从单元完成数或技能进度推算。
+
+**My English** 可分别消费课程、技能主题、章节目标与历史样本。当前没有已学词来源，词汇状态应显示不可用，不返回空词表冒充零词。日历和日进度使用 UTC+08 样本，CLI 和 MCP 默认每页 10 行，上限 20 行，`next_offset` 为 null 时结束。日内合计覆盖全部已观察行，不能逐页累加。历史仅允许最近 31 个 UTC 日期键，保留 totalSessionTime 原值和 null。公开客户端请求起点为 365 天前，无法证明保留期、业务日边界、时长单位或完整 30 天总量。
+
 ## 证据边界
 
 - **U** 为本地上游 `3ad6bd15afe121c4db5df5937a0421aa904c148e` 的调用和类型。2026-12-30 核对了[公开上游仓库](https://github.com/udondan/duolingo)的项目身份。网络端[固定版本源码](https://github.com/udondan/duolingo/blob/3ad6bd15afe121c4db5df5937a0421aa904c148e/src/client/duolingo.ts)未能独立打开，远端版本对应关系 UNVERIFIED。下文以本地 Git 对象为准。该项目是非官方客户端，无厂商 CN 契约背书。

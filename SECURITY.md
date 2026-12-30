@@ -31,18 +31,37 @@ Credentials:
   active singleton refuses a region change with the same JWT. A restart or
   independent client cannot detect such reuse.
   The client cannot tell which site issued a token before contacting it.
-- CN uses the numeric JWT subject only to construct a profile path. The
-  provider authenticates the token. The client also checks the returned ID
-  and username on every read. CN cannot query other accounts, create practice
-  sessions or switch courses. Transport errors omit bodies and request details.
-- CN shares identical in-flight GETs only within one profile instance.
-  The current-course read uses the 2017 user endpoint. XP samples and
-  balances use the 2023 user endpoint. No completed CN responses are cached.
-  CN MCP cancellation detaches one caller. The last cancellation stops the
-  shared request or backoff. Both regions stop a GET on transport cancellation,
-  429 or Retry-After above five seconds. There is no shared cooldown.
-- A top-level `blockScript` stops GET retries. CN reports `CHALLENGE`
-  without echoing the response. Stop requests and review manually.
+- CN uses the numeric JWT subject to select fixed self paths. Duolingo
+  authenticates the token. Profile masks require the returned ID and username.
+  XP summaries check each row owner. Empty responses have no verified owner.
+  Streak goals require the exact string owner ID. Following fixes both path
+  and viewer to self, without an echoed owner guarantee. It exposes up to
+  five public names and cumulative XP, omitting IDs, cursor and score objects.
+  The marketplace catalogue carries no profile identity or inventory claim.
+  No third-party lookup, cookie, proxy discovery, session creation or writes.
+- CN caps decoded bodies at 2 MiB by default, 256 KiB for
+  following and 64 KiB for streak goals or XP summaries. Oversize fails closed.
+  CN refuses partial HTTP results (206 or Content-Range) before using them.
+  Display labels reject terminal and direction controls. Treat returned names,
+  titles and objectives as untrusted data in every format.
+- An instance shares identical pending GETs, allows two distinct reads and
+  16 subscribers per read, and rejects excess work immediately. No completed
+  response cache. A cancelled MCP caller detaches. The last cancellation
+  aborts HTTP or backoff. The shared deadline is ten seconds across at most
+  three transient attempts. Neither region automatically retries 429,
+  authentication failures, explicit challenges or waits above five seconds.
+- On 429 the CN instance blocks further dispatch for at least 60 seconds
+  and honors longer Retry-After values. A 401 or 403 halts the instance.
+  The direct HTTPS transport sets these gates synchronously on receipt of
+  headers, before Axios decodes the body. Cancellation, overflow and stream
+  errors cannot clear the gate. Requests already sent may finish. On those
+  three statuses, the client allows up to 100 ms for a complete body within
+  the route's byte cap to identify an explicit top-level `blockScript`.
+  A detected challenge halts the instance. Stop and review manually.
+  This gate does not span processes, restarts or independent clients.
+  Generic error envelopes produce `API_ERROR`, distinct from `CHALLENGE`.
+  Request failures omit URLs, headers and bodies. CN tool input validation
+  rejects unknown argument keys without echoing their contents.
 - Global legacy profile reads check ID shape and username before caching.
   Individual Global MCP GETs honor cancellation, including retry waits.
   Shared current-course reads may continue. Cancellation cannot undo writes.

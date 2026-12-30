@@ -42,3 +42,12 @@ After the real and offline gates, only the dedicated private Duolingo runtime al
 ## ChatGPT refreshed catalog and end-to-end verification (08:06 CST)
 
 ChatGPT now discovers all 11 CN MCP tools. The four previously pending tools were individually invoked at low frequency with the already-authorized account, using JSON results. The current-course response contained grouped skill structures; all returned learned-skill records had integer finishedLevels > 0. The calendar returned observed date/XP/gain samples with explicit unknown missing dates, and currencies returned numeric balances. All four responses passed semantic validation. Together with the previously verified seven actual post-switch calls, the ChatGPT connector has now passed 11/11 end-to-end checks. No raw account values, identifiers, learning contents, or credentials were retained in the report. This does not validate unsupported vocabulary, path, TTS, or write operations. No service or source code changed in this step.
+
+## 2026-12-30 Final Sprint: release gate
+
+Runtime source: . Candidate patch SHA-256: .
+
+- Developer regression: 588 checks in each of UTC and Asia/Shanghai, original four coverage thresholds 100%, TypeScript/lint/format/build and 10 synthetic CLI/stdio checks PASS. Coverage includes guarded live tests; these are not real-network results.
+- Independent review: corrected rate-limit/authentication header gate (including slow, cancelled, oversized and compressed responses), partial-response handling, SDK type compatibility, bounded paging and misleading UX. Independent recheck passed those regressions; UX exercised 48 synthetic MCP and 14 CLI calls.
+- Actual isolated read-only MCP: 19 of 20 experimental tools passed. Shop passed after normalizing optional empty names to null. Level calls repeatedly hit deadlines, including the smaller final request; its public entry points were excluded. No further Level probes. The 19 retained tool implementations are unchanged except shared pagination extraction and removal of Level-specific code.
+- Production release is separately gated on tunnel and ChatGPT verification. Current stable 13 runtime and profile remain available for rollback.

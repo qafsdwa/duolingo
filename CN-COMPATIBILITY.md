@@ -1,7 +1,7 @@
 # China profile compatibility
 
-Local fork of @udondan/duolingo 3.1.2 on `feat/cn-full-api`, based on
-`3ad6bd1`. The upstream copyright and MIT license remain in [LICENSE](LICENSE).
+Local fork of @udondan/duolingo 3.1.2 on `feat/cn-final-sprint`, candidate patch against
+`ebe29f5`. The upstream copyright and MIT license remain in [LICENSE](LICENSE).
 This work has not been published. Use the compiled checkout for CN.
 
 ## Selecting the region
@@ -22,7 +22,7 @@ Restart the server after changing settings.
 | Selection | Destination | Behavior |
 | --- | --- | --- |
 | Unset (environment only, no file) or `global` | `https://www.duolingo.com` | International client and 21 MCP tools, including the existing course switch |
-| `cn` | `https://www.duolingo.cn` | Eleven self-only read tools, no international fallback |
+| `cn` | `https://www.duolingo.cn` | 19 read-only tools for self and catalogue, no international fallback |
 | Any other value, including empty | None | Configuration error |
 
 After a local build, use `node dist/cli.js user` to read the profile and
@@ -34,17 +34,56 @@ Use its `cn` property for `user()`, `courses()`, `streak()`, `dailyXp()`,
 filter courses and summarize daily gains. International SDK methods that need
 HTTP reject in CN. The SDK singleton reads the environment only.
 
-## Evidence and field contract
+## Final sprint candidate
 
-Stage B follows only the [Dot observations](docs/research/CN-API-COMPATIBILITY.md)
-for new contracts. See [migration](CN-MIGRATION-REPORT.md) and
-[offline acceptance](CN-ACCEPTANCE-REPORT.md). Live acceptance is pending.
-The original seven commands remain available.
+The [evidence log](docs/research/CN-WEB-API-EVIDENCE-20261230.md) records
+authorized observations. Dot verified 19 of 20 candidate reads through isolated
+read-only MCP, including shop after the empty-name fix. This build retains the
+[previous 13](docs/research/CN-STUDY-HISTORY-FINAL-SUMMARY.md) and six verified additions.
+Deployment and ChatGPT acceptance remain open. See the [21-tool mapping](docs/research/CN-API-COMPATIBILITY.md).
 
-Each read requests `id,username` followed by the listed fields. A positive,
+| CLI | MCP suffix after `duolingo_get_` | SDK on `client.cn` and scope |
+| --- | --- | --- |
+| `xp-summaries <start-date>` | `xp_summaries` | `xpSummaries(startDate)` accepts the last 31 UTC date keys. Row owners must match. Empty rows verify no identity. Duration unit and retention unknown. |
+| `course-path` | `course_path` | `coursePath(query)` returns sections or units with nullable objectives when given `section_index`. |
+| `settings` | `settings` | `settings()` projects animation, microphone, sound effects, speaker and two weekly report flags. No device permissions, contact data or legacy comment flag. |
+| `streak-goal` | `streak_goal` | `streakGoal()` requires exact string owner. Reports active flag, last goal and selected next goal values. Checkpoint elements and rewards unknown. |
+| `language <name>` | `language_details` | `languageDetails(name, username?)` uses exact displayed names, retains source pairs and IDs, and reports current only for a coherent current course ID. |
+| `topics <abbr>` | `topics` | `topics({language_abbr, filter, offset, limit})` pages grouped current skill titles and counts. Default known means positive finished levels, unknown means zero. Null excluded from both. Golden and reviewable fail locally. |
+| `shop` | `shop_items` | `shopItems(page)` returns catalogue ID, type, optional name, reported price and currency code. No account inventory or eligibility. |
+| `friends` | `friends` | `friends()` uses only the authenticated user's first following page, fixed size five and self viewer. No other profile requests, raw IDs, cursor or score object. Cumulative XP only. |
+
+For shop items, an absent, null or exactly empty name becomes JSON null
+(unknown). Other names and all IDs, types and currency codes must pass the
+existing label checks, including rows outside the requested page.
+
+Use `course_path` to list the current course's sections. Select a reported
+`section_index` (CLI `--section-index`) for units and their teaching objectives.
+A null objective means unknown. The experimental `course_level_progress` read
+timed out repeatedly, including the compact request after cooldown. It is
+absent from MCP, CLI and SDK. Precise active Level position and its session
+counts are unavailable. No fallback infers them from unit totals or skill counts.
+
+Local pages use `offset` and `limit` (CLI `--offset`, `--limit`, defaults 0
+and 10, maximum 20). Each call may observe a new snapshot. Use `next_offset`
+until null, which means end of results. Skill pages count matching rows
+across groups in server order,
+preserving empty groups in JSON. Topic Markdown skips empty groups and
+keeps the original group indices. `skillsPage(page, username?, learnedLanguage?)`
+backs the two skills commands. The raw SDK `currentCourseSkills()` retains
+validated groups. `languageProgress(abbr, page?)` retains the default array
+and returns a page with `courses` when paging is requested. Local limits
+include 128 courses, 4096 skills, 2048 gains, 1024 catalogue items, 64
+sections and 1024 units per section. Labels are limited
+to 128 UTF-16 units and objectives to 512. See [security](SECURITY.md) for
+body caps and the per-instance request gate.
+
+## Existing profile projections
+
+Each profile read requests `id,username` followed by the listed fields. A positive,
 safe integer JWT `sub` or its canonical decimal string selects the path.
 The client does not authenticate the JWT locally or infer validity from its
-timestamps. Duolingo authenticates the bearer token. Every response must
+timestamps. Duolingo authenticates the bearer token. Every profile response must
 contain the same numeric ID and the configured username, compared without
 regard to case. Another requested username is refused before HTTP.
 
@@ -54,7 +93,7 @@ regard to case. Another requested username is refused before HTTP.
 | `courses` | `duolingo_get_courses` | `courses,currentCourseId` | Course records and current ID if supplied. No default to the first course |
 | `languages` | `duolingo_get_languages` | `courses,currentCourseId` | Language names and codes. Uses the code when the title is absent |
 | `progress <abbr>` | `duolingo_get_language_progress` | `courses,currentCourseId` | All matching courses with their individual XP. No inferred levels or fluency |
-| `streak` | `duolingo_get_streak_info` | `streak` | Current days as `site_streak`. No inferred extension status |
+| `streak` | `duolingo_get_streak_info` | `streak,streakData{currentStreak,longestStreak,previousStreak}` | Retains `site_streak` plus nullable reported length/startDate/endDate. No inferred duration or extension status |
 | `xp` | `duolingo_get_daily_xp_progress` | `xpGoal,xpGains` | `xp_goal`, `observed_xp_today`, `gains_today`, `coverage`, `as_of_unix_seconds`. Actual `xp_today` is null |
 | `health` | `duolingo_get_health` | `health` | Requires numeric `hearts` and `maxHearts`. JSON preserves reported flags and refill times |
 | `current-course-skills` | `duolingo_get_current_course_skills` | 2017 currentCourse mask below | Reported language pair and grouped skill records, including zero counts |
@@ -64,14 +103,28 @@ regard to case. Another requested username is refused before HTTP.
 
 The two skills commands use `/2017-06-30/users/{id}` with
 `currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}`.
-All other reads use `/2023-05-23/users/{id}`. Skill groups preserve server
+Other rows in this profile table use `/2023-05-23/users/{id}`. Skill groups preserve server
 order without asserting chronology, vocabulary, mastery or path hierarchy.
-Calendar shares the daily XP request, excludes future seconds and counts
-repeated rows separately. First and last observed dates are null for empty
-samples. This is account data with no legacy calendar or course guarantee.
+Calendar and daily XP use the same field mask in separate reads. Both
+exclude future seconds and count repeated rows separately. Neither establishes
+a complete calendar or course attribution.
+
+**Paging change for existing CLI and MCP consumers.** Both `calendar` and
+`xp` now return local pages, default 10, maximum 20. Calendar pages `days`
+newest first. The first and last observed dates describe the whole sample
+and are null for empty samples. Daily XP pages `gains_today` in supplied
+order. `observed_xp_today` always sums the full observed day, including
+off-page rows. Do not add these sums across pages. For either result,
+`total` counts matching rows before paging. Use `next_offset` as the next
+`offset`, for example `calendar --offset 10 --limit 10` or
+`xp --offset 10 --limit 10`. Each call can see updated data. The SDK
+`cn.dailyXp()` still returns the validated sample of up to 2,048 rows.
 
 Unknown fields are dropped. Required fields that are missing or malformed
-produce errors. Optional fields are omitted when absent. Zero and false are
+produce errors. The SDK `cn.courses()` omits unknown `currentCourseId`,
+`title` and `xp` to preserve their optional types. The CLI and MCP
+`courses` JSON explicitly uses null for those unknowns. An untitled language
+uses its code in both formats and for exact name lookup. Zero and false are
 valid values. The language code comes from `learningLanguage`, or `topic` on
 an explicit language course. The language list and both selectors use the
 same case-sensitive syntax. The first segment has 2–8 ASCII letters, followed
@@ -79,17 +132,16 @@ by optional hyphen-separated segments of 1–8 ASCII letters or digits, up to
 32 characters total. This is a local syntax limit, not a list of verified
 server codes. Unsupported targets fail the language list rather than being
 silently omitted. Use the exact returned value. Skill queries still require
-the current course. Display text replaces control characters with spaces.
+the current course. Labels reject controls and bidi overrides. Markdown escapes formatting and flattens objective line breaks.
 CN JSON preserves the original validated strings.
 
 Daily XP counts only supplied gains. It assumes
 a China calendar day and cannot establish whether the server supplied a full
 day of activity. A gain does not establish that a lesson was completed.
 
-Other profiles, settings, language details by name, topics, words,
-social lists, shop, streak goals, voice discovery, audio
-and course switching are unavailable in CN. The shared CLI still lists the
-international commands. Unsupported reads return an error. CN registers no
+Other profiles, words, leaderboards, voice discovery, audio,
+direct export, review history and course switching are unavailable in CN.
+The shared CLI marks international-only commands as Global only. Unsupported reads return an error. CN registers no
 MCP tool for them and has no session, course-switch or XP submission path.
 
 ## Phase C consumer migration
@@ -97,8 +149,8 @@ MCP tool for them and has no session, course-switch or XP submission path.
 Use `observed_xp_today` for the sum of returned rows from UTC+08:00 midnight
 through the inclusive cutoff. Repeated rows count individually. An empty
 sample sums to zero even when actual activity is unknown. Do not treat
-`xp_today: null` as zero, a missed goal or a broken streak. Calendar and daily
-progress both use one profile sample. Course Markdown includes the language
+`xp_today: null` as zero, a missed goal or a broken streak. Each calendar or daily
+progress read uses one profile sample. Course Markdown includes the language
 pair and course ID, with unknown codes labelled where allowed by the view.
 
 For CN MCP calls check `isError` before parsing successful JSON text. Caught
@@ -107,9 +159,14 @@ failures in either format include a plain error message and
 profile object was expected), `IDENTITY`, `CHALLENGE`, `INVALID_FIELDS`,
 `AUTH`, `RATE_LIMIT`, `TRANSPORT`, `HTTP` and generic `REQUEST`. These classify
 local observations only. Protocol validation errors may have no code.
-An explicit top-level `blockScript` produces `DuolingoCaptchaError` with
+CN rejects HTTP 206 and successful responses with `Content-Range` as
+`INVALID_BODY` before interpreting the data. An explicit top-level `blockScript`
+in a complete bounded response produces `DuolingoCaptchaError` with
 code `CHALLENGE` before identity checks or retries, even on HTTP 403 or 503.
-Stop on a challenge. On 429 stop requests and do not automatically retry. On auth failure check
+For 401, 403 and 429 the instance gate takes effect immediately at headers.
+A body that exceeds the size limit or stalls past the 100 ms cutoff leaves
+the original HTTP stop in place. An aborted waiter can still receive
+`CANCELLED`. Stop on a challenge. On 429 stop requests and do not automatically retry. On auth failure check
 the local region and refresh credentials locally. Never paste tokens in chat.
 
 CN MCP cancellation detaches each waiter. The final cancellation aborts
@@ -118,8 +175,9 @@ it alive. Global MCP cancellation stops individual GETs and their retry
 waits. Shared current-course fetches may finish for other callers. POST and
 PATCH are outside this cancellation mechanism. Compared with the older
 international client, a 429 or a server delay over five seconds now ends that
-GET instead of automatically retrying or shortening a long delay. Neither
-region implements a shared cooldown.
+GET instead of automatically retrying or shortening a long delay. CN also blocks further dispatch across masks on the same instance.
+See [security](SECURITY.md) for the cooldown and restart boundaries.
+Additional CN codes include `BUSY`, `CANCELLED`, `DEADLINE` and `API_ERROR`.
 
 ## Source changes
 
@@ -128,8 +186,7 @@ region implements a shared cooldown.
 - `src/client/duolingo.ts` selects one fixed profile and keeps the international
   transport unavailable in CN. The Node HTTP adapter disables redirects for
   both profiles. CN disables Axios proxy discovery and uses JSON, XHR and
-  Firefox-style request headers. GET attempts have a 10-second timeout and
-  abort deadline. The existing retry helper permits at most three attempts
+  Firefox-style request headers. CN has a 10-second shared deadline including backoff. The existing retry helper permits at most three attempts
   for transient failures, stopping on cancellation, 429 or a requested wait above five seconds.
 - `src/client/errors.ts` strips transport details, response bodies and URLs
   from request errors. International network and HTTP diagnostics therefore
