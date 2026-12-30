@@ -55,3 +55,18 @@ Runtime source: 95014a0a267e0b491dd6efbf22b8a0c87da018c3. Candidate patch SHA-25
 ### Deployment checkpoint (2026-12-30 12:45 CST)
 
 The final patch was rebuilt independently from an exact Git archive, and all 10 synthetic CLI/stdio tests passed again with the production-only dependency set (unchanged package and lockfile from stable 13). The dedicated tunnel was switched to the new release and confirmed ready/healthy. One ChatGPT health tool request during reconnect returned an error; the next call succeeded. ChatGPT catalogue discovery still showed the cached 13 tools at this checkpoint; expanded discovery and new-tool ChatGPT E2E remain pending. No change to main or the stable branch. Rollback profile and stable runtime preserved.
+
+### Final ChatGPT end-to-end gate (2026-12-30 13:14 CST)
+
+PASS. Fresh ChatGPT discovery exposed exactly 19 CN tools. All six new tools were called on the authorized account through the actual ChatGPT connector with read-only requests, spaced approximately 6 seconds or more apart. The checks retained only tool name, successful result and expected response-shape indicator.
+
+| New tool | ChatGPT actual invocation |
+| --- | --- |
+| settings | PASS |
+| streak_goal | PASS |
+| shop_items (limit 2) | PASS |
+| topics (current English course, limit 2) | PASS |
+| friends (own following only) | PASS |
+| language_details (exact name from languages) | PASS |
+
+Existing health and languages also passed actual ChatGPT calls. The other retained tools passed the earlier actual isolated MCP acceptance, not a second full ChatGPT replay. Tunnel ready/healthy and selected runtime confirmed. All nineteen are therefore accepted for this release; experimental Level and unverified vocabulary, voice/audio and leaderboard remain unavailable. No account write, no raw personal data or credentials in Git, no changes to the stable branch or main. The prior 13-tool runtime/profile and validated rollback procedure remain available: stop the dedicated alias, reconnect it with the saved previous runtime and existing safe credential reference, verify health/discovery. No public package/image release.

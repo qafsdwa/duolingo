@@ -103,3 +103,7 @@ await started; ac.abort(); await p; await wait(1200);
 console.log('after abort',calls,signal.aborted);
 await c.close(); await s.close();
 ```
+
+## Final Sprint independent review and recheck (2026-12-30)
+
+A fresh independent Codex review and subsequent targeted recheck reproduced and verified fixes for response-header rate-limit/authentication gates that could previously be delayed by slow, compressed, oversized or cancelled response bodies; partial-response acceptance; CN SDK optional-field type regression; bounded output and error sanitization. The recheck exercised response-header gates under those conditions and rejected 206/Content-Range. No unresolved high/medium finding was carried into release. A separate final packaging removed the Level endpoint that timed out in real acceptance, preserving the remaining nineteen read-only tools and Global's 21-tool surface. No permission bypass, account mutations, cross-region credential forwarding, or personal learning data in repository evidence. Final deployment and E2E results: [acceptance report](CN-ACCEPTANCE-REPORT.md).

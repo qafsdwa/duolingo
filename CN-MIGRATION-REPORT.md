@@ -31,3 +31,7 @@
 ## Final Sprint candidate (2026-12-30)
 
 19 CN tools: 13 preserved plus settings, streak goal, friends (own following first page), language details, topics and shop catalogue. Global retains 21. Of the upstream 21, 16 have a CN counterpart (some partial); three CN-specific tools supplement these: current course skills, XP summaries and course path. Course switching is intentionally excluded (write); leaderboard, known words, voices and audio are not verified/supported. Active Level and session counts are experimental and excluded after live deadline failures. No real-account write or credential exposure. My English may consume verified bounded course progress and XP records; do not import guessed vocabulary or infer mastery or actual study duration.
+
+### Final release gate
+
+The 19-tool runtime was deployed at 12:45 CST. At 13:14 CST actual ChatGPT tool discovery and every new tool passed; see [acceptance evidence](CN-ACCEPTANCE-REPORT.md#final-chatgpt-end-to-end-gate-2026-12-30-1314-cst). The production runtime is based on source commit 95014a0a267e0b491dd6efbf22b8a0c87da018c3. Stable 13 retained for rollback; no main merge or package release. Remaining functionality is explicitly blocked/deferred rather than represented by synthetic data.

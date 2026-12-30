@@ -65,3 +65,7 @@
 ## 4. 验收执行建议
 
 保留 `feat/cn-modern-api` 的运行版不动。修复 UX-01~03 后，对单测及整个 MCP stdio 重跑，复核两个课程同语言、无样本、401、429、非当前课程，并在真实授权账户低频查询时区、实际技能组和日历可解释性。真实数据及原始响应不得进报告或 Git。只有独立真实候选验收完成再考虑更新生产插件（重新发现 11 工具）。未验证项不要硬补，避免账户写操作。
+
+## Final Sprint UX recheck (2026-12-30)
+
+Independent synthetic UX recheck: 48 MCP calls and 14 CLI calls. Bounded summaries reduced sample calendar output from 65,663 to 523 bytes, daily gains from 95,683 to 909 bytes, sparse topics from 6,499 to 484 bytes, and an error from 2,158 to 123 bytes. Explicit coverage and limited pagination improve interpretation; topic completion is not mastery. The separate Level read was ultimately excluded after a real deadline failure despite synthetic success. Current course path reports sections/units and nullable objectives without claiming an exact active Level. Vocabulary list/recency, actual time studied and voice resources are not verified. The six new tool calls succeeded through ChatGPT after connector discovery refreshed to 19; these are actual service calls, not real-user interviews or a guarantee of natural-language responses. See [acceptance evidence](CN-ACCEPTANCE-REPORT.md).
