@@ -62,8 +62,8 @@ The default is `global` (`https://www.duolingo.com`). Only `cn` selects
 site. There is no automatic region detection or fallback.
 
 The live CN candidate on `feat/cn-final-sprint` exposes **19 read-only tools**.
-This experimental branch adds bounded `known-words <abbr>` as a 20th CN
-read. The 13 previously accepted commands are `user`, `courses`, `languages`,
+This experimental branch lists a blocked `known-words <abbr>` as a 20th CN
+tool. The 13 previously accepted commands are `user`, `courses`, `languages`,
 `progress <abbr>`, `streak`, `xp`, `health`, `currencies`,
 `current-course-skills`, `learned-skills <abbr>`, `calendar`,
 `xp-summaries <YYYY-MM-DD>` and `course-path`. The six additions are
@@ -78,9 +78,16 @@ repeatedly timed out, even with fewer fields. The precise active Level and its
 session counts are unavailable. Completed units do not identify the next lesson.
 
 Local pages use `--offset` and `--limit` (1–20) for selected units,
-skills, topics, shop, calendar days, daily gains, optional language XP pages
-and, on this experimental branch, known-word pages. CN `known-words` also
-accepts `--sort-by LEARNED_DATE|ALPHABETICAL`.
+skills, topics, shop, calendar days, daily gains and optional language XP pages.
+
+CN `known-words` and `duolingo_get_known_words` are **BLOCKED**. They validate
+arguments and return an error before HTTP. The SDK count is blocked too.
+The offline candidate accepts server `startIndex` via `--offset` (`offset`,
+0–10000), `--limit` (`limit`, 1–20) and `--sort-by` (`sort_by`,
+`LEARNED_DATE` or `ALPHABETICAL`). The web page requests 50 rows at a time.
+Eligibility, path and visit state, pagination and POST effects remain unverified.
+Pages have no stable snapshot. Keep equal spellings with distinct senses.
+
 Skill filters use reported finished levels only. Friends shows at most five following entries
 with cumulative XP. Shop reports catalogue prices. Missing, null and exactly empty names map to null. CN has no
 leaderboard, review history, TTS, direct export or course switch. No third-party profile queries.
@@ -374,7 +381,7 @@ without starting a client. The output should end with `duolingo: (N tools)`.
 
 ### Available Tools
 
-All tools are **read-only** except `duolingo_switch_course`, which changes the
+All Global tools are **read-only** except `duolingo_switch_course`, which changes the
 active course of your account.
 
 #### Account

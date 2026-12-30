@@ -1,3 +1,8 @@
+import {
+  hasNypOffer,
+  progressedSkills,
+  wordsPage,
+} from '../../src/client/china-words-page.js';
 import https from 'node:https';
 import { PassThrough, Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,7 +14,6 @@ import {
   assertChinaVocabPost,
   chinaWordsLanguage,
   learnedLexemesPath,
-  progressedSkills,
   projectLearnedLexemes,
   projectLexemeCount,
   wordsListSupported,
@@ -47,61 +51,19 @@ const page = (start = 0, next: number | null = 1, limit = 1) => ({
   },
 });
 
-interface Call {
-  method?: string;
-  url?: string;
-  data?: unknown;
-}
-const calls: Call[] = [];
 const create = axios.create.bind(axios);
-let route: (call: Call) => unknown;
-
-const adapter: AxiosAdapter = async (config) => {
-  const data =
-    typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
-  const call = { method: config.method, url: config.url, data };
-  calls.push(call);
-  expect(config.maxRedirects).toBe(0);
-  expect(config.proxy).toBe(false);
-  const payload = route(call);
-  if (payload instanceof Error) throw payload;
-  return {
-    config,
-    data: payload,
-    headers: {},
-    status: 200,
-    statusText: 'OK',
-  };
-};
-
-function skillsBody(
-  rows: Record<string, unknown>[] = [skill],
-  language = pair,
-) {
-  return {
-    ...self,
-    currentCourse: { ...language, skills: [rows] },
-  };
-}
+const adapter = vi.fn<AxiosAdapter>(() => {
+  throw new Error('Unexpected HTTP');
+});
 
 beforeEach(() => {
-  calls.length = 0;
+  adapter.mockClear();
   vi.stubEnv('DUOLINGO_USERNAME', 'fixture');
-  vi.stubEnv(
-    'DUOLINGO_JWT',
-    'fixture.' + Buffer.from('{"sub":42}').toString('base64url') + '.sig',
-  );
+  vi.stubEnv('DUOLINGO_JWT', 'fixture.eyJzdWIiOjQyfQ.sig');
   vi.stubEnv('DUOLINGO_REGION', 'cn');
   vi.spyOn(axios, 'create').mockImplementation((config) =>
     create({ ...config, adapter }),
   );
-  route = ({ url }) => {
-    if (url?.includes('supported-courses')) return catalogue;
-    if (url?.includes('learned-lexemes/count')) return { lexemeCount: 2 };
-    if (url?.includes('learned-lexemes')) return page(0, 1, 10);
-    if (url?.includes('skills{')) return skillsBody();
-    return self;
-  };
 });
 
 afterEach(() => {
@@ -117,6 +79,12 @@ describe('CN vocabulary helpers', () => {
     expect(chinaWordsLanguage('zh')).toBe('zh-CN');
     expect(chinaWordsLanguage('zh-CN')).toBe('zh-CN');
     expect(chinaWordsLanguage('en')).toBe('en');
+    expect(() => wordsListSupported(catalogue, 'unknown', 'zh')).toThrow(
+      'Unknown CN words language',
+    );
+    expect(() => wordsListSupported(catalogue, 'en', 'zs')).toThrow(
+      'Unknown CN words language',
+    );
     expect(wordsListSupported(catalogue, 'en', 'zh')).toBe(true);
     expect(wordsListSupported(catalogue, 'zh', 'en')).toBe(false);
     expect(
@@ -145,27 +113,6 @@ describe('CN vocabulary helpers', () => {
     ).toThrow('invalid CN fields');
   });
 
-  it('maps null skill counts to zero and drops idle skills', () => {
-    expect(
-      progressedSkills({
-        ...pair,
-        skills: [
-          [
-            { ...skill, finishedLevels: null, finishedLessons: null },
-            { ...skill, id: 'b', finishedLevels: null, finishedLessons: 1 },
-            { ...skill, id: 'c', finishedLevels: 0, finishedLessons: 0 },
-          ],
-        ],
-      }),
-    ).toEqual([
-      {
-        finishedLevels: 0,
-        finishedSessions: 1,
-        skillId: { id: 'b' },
-      },
-    ]);
-  });
-
   it('allowlists only bounded learned-lexemes POST paths and bodies', () => {
     const list = learnedLexemesPath(42, 'en', 'zh', {
       sortBy: 'ALPHABETICAL',
@@ -175,9 +122,20 @@ describe('CN vocabulary helpers', () => {
     const count = learnedLexemesPath(42, 'en', 'zh');
     const body = {
       lastTotalLexemeCount: 0,
-      progressedSkills: progressedSkills({ ...pair, skills: [[skill]] }),
+      progressedSkills: [
+        { finishedLevels: 1, finishedSessions: 2, skillId: { id: 'skill-a' } },
+      ],
     };
     expect(assertChinaVocabPost(list, body)).toEqual(body);
+    expect(() => assertChinaVocabPost(list.repeat(3), body)).toThrow(
+      'learned-lexemes',
+    );
+    expect(() =>
+      assertChinaVocabPost(
+        list.replace('startIndex=0', 'startIndex=10001'),
+        body,
+      ),
+    ).toThrow('learned-lexemes');
     expect(
       assertChinaVocabPost(count, { progressedSkills: body.progressedSkills }),
     ).toEqual({ progressedSkills: body.progressedSkills });
@@ -185,7 +143,7 @@ describe('CN vocabulary helpers', () => {
       assertChinaVocabPost('https://www.duolingo.cn/2017-06-30/sessions', body),
     ).toThrow('learned-lexemes');
     expect(() =>
-      assertChinaVocabPost(list, { ...body, lastTotalLexemeCount: 3 }),
+      assertChinaVocabPost(list, { ...body, lastTotalLexemeCount: -1 }),
     ).toThrow('invalid CN fields');
     expect(() => learnedLexemesPath(42, 'en/zh', 'zh')).toThrow(
       'Unsupported CN language',
@@ -441,185 +399,27 @@ describe('CN vocabulary helpers', () => {
 });
 
 describe('CN learned vocabulary client', () => {
-  it('checks zh-CN support, posts bounded queries and preserves page fields', async () => {
-    route = ({ url, method, data }) => {
-      if (url?.includes('supported-courses')) {
-        expect(method).toBe('get');
-        return catalogue;
-      }
-      if (url?.includes('/courses/en/zh/learned-lexemes/count')) {
-        expect(method).toBe('post');
-        expect(data).toEqual({
-          progressedSkills: [
-            {
-              finishedLevels: 1,
-              finishedSessions: 2,
-              skillId: { id: 'skill-a' },
-            },
-          ],
-        });
-        return { lexemeCount: 2 };
-      }
-      if (url?.includes('sortBy=ALPHABETICAL&startIndex=1&limit=1')) {
-        expect(method).toBe('post');
-        expect(url).toContain('/courses/en/zh/learned-lexemes?');
-        expect(data).toMatchObject({ lastTotalLexemeCount: 0 });
-        return page(1, null);
-      }
-      if (url?.includes('skills{')) return skillsBody();
-      return self;
-    };
-    await expect(
-      cn().learnedLexemes({
-        language_abbr: 'en',
-        sort_by: 'ALPHABETICAL',
-        offset: 1,
-        limit: 1,
-      }),
-    ).resolves.toMatchObject({
-      sort_by: 'ALPHABETICAL',
-      offset: 1,
-      next_offset: null,
-      learnedLexemes: [{ text: 'hello', translations: ['你好'], isNew: true }],
-    });
+  it('blocks both operations before any HTTP even with valid inputs', async () => {
+    await expect(cn().learnedLexemes({ language_abbr: 'en' })).rejects.toThrow(
+      'BLOCKED',
+    );
     await expect(
       cn().learnedLexemeCount({ language_abbr: 'en' }),
-    ).resolves.toMatchObject({ lexemeCount: 2 });
-    await expect(
-      cn().learnedLexemeCount({
-        language_abbr: 'en',
-        offset: 0,
-      } as never),
-    ).rejects.toThrow('invalid CN fields');
-    await expect(
-      cn().learnedLexemeCount({
-        language_abbr: 'en',
-        limit: 10,
-      } as never),
-    ).rejects.toThrow('invalid CN fields');
-    await expect(
-      cn().learnedLexemeCount({
-        language_abbr: 'en',
-        sort_by: 'ALPHABETICAL',
-      } as never),
-    ).rejects.toThrow('invalid CN fields');
-    await expect(
-      cn().learnedLexemeCount({
-        language_abbr: 'en',
-        extra: true,
-      } as never),
-    ).rejects.toThrow('invalid CN fields');
-    expect(calls.some((call) => call.method === 'post')).toBe(true);
-    expect(calls.every((call) => call.url?.includes('www.duolingo.cn'))).toBe(
-      true,
-    );
+    ).rejects.toThrow('BLOCKED');
+    expect(adapter).not.toHaveBeenCalled();
   });
-
-  it('sends null finished counts as zero in progressedSkills', async () => {
-    route = ({ url, data }) => {
-      if (url?.includes('supported-courses')) return catalogue;
-      if (url?.includes('learned-lexemes')) {
-        expect(data).toEqual({
-          lastTotalLexemeCount: 0,
-          progressedSkills: [
-            {
-              finishedLevels: 0,
-              finishedSessions: 1,
-              skillId: { id: 'skill-a' },
-            },
-          ],
-        });
-        return {
-          learnedLexemes: [{ ...lexeme, isNew: false }],
-          pagination: {
-            totalLexemes: 1,
-            requestedPageSize: 10,
-            pageSize: 1,
-            previousStartIndex: null,
-            nextStartIndex: null,
-          },
-        };
-      }
-      if (url?.includes('skills{'))
-        return skillsBody([
-          { ...skill, finishedLevels: null, finishedLessons: 1 },
-        ]);
-      return self;
-    };
-    await expect(
-      cn().learnedLexemes({ language_abbr: 'en' }),
-    ).resolves.toMatchObject({
-      learnedLexemes: [{ text: 'hello', isNew: false }],
-    });
-  });
-
-  it('refuses unsupported pairs and other languages before POST', async () => {
-    await expect(cn().learnedLexemes({ language_abbr: 'fr' })).rejects.toThrow(
-      'current course language',
-    );
-    expect(calls.some((call) => call.method === 'post')).toBe(false);
-    await expect(
-      cn().learnedLexemes({ language_abbr: 'en', username: 'other' }),
-    ).rejects.toThrow('authenticated');
-    route = ({ url }) => {
-      if (url?.includes('supported-courses'))
-        return { wordsListView: { supportedCourses: { en: ['fr'] } } };
-      if (url?.includes('skills{')) return skillsBody();
-      return self;
-    };
-    resetClient();
-    calls.length = 0;
-    await expect(cn().learnedLexemes({ language_abbr: 'en' })).rejects.toThrow(
-      'does not support',
-    );
-    expect(calls.some((call) => call.method === 'post')).toBe(false);
-  });
-
-  it('does not retry a failed vocabulary POST', async () => {
-    let posts = 0;
-    route = ({ url, method }) => {
-      if (url?.includes('supported-courses')) return catalogue;
-      if (url?.includes('skills{')) return skillsBody();
-      if (method === 'post') {
-        posts++;
-        return Object.assign(new Error('gateway'), {
-          isAxiosError: true,
-          response: { status: 503, data: {}, headers: {} },
-        });
-      }
-      return self;
-    };
-    await expect(
-      cn().learnedLexemes({ language_abbr: 'en' }),
-    ).rejects.toThrow();
-    expect(posts).toBe(1);
-  });
-
   it('rejects oversized lexeme text, offset and extra MCP arguments', async () => {
     await expect(
       cn().learnedLexemes({ language_abbr: 'en', offset: 10_001 }),
-    ).rejects.toThrow('offset');
-    route = ({ url }) => {
-      if (url?.includes('supported-courses')) return catalogue;
-      if (url?.includes('learned-lexemes'))
-        return {
-          learnedLexemes: [
-            { ...lexeme, text: 'x'.repeat(257), translations: ['你好'] },
-          ],
-          pagination: {
-            totalLexemes: 1,
-            requestedPageSize: 10,
-            pageSize: 1,
-            previousStartIndex: null,
-            nextStartIndex: null,
-          },
-        };
-      if (url?.includes('skills{')) return skillsBody();
-      return self;
-    };
-    await expect(cn().learnedLexemes({ language_abbr: 'en' })).rejects.toThrow(
-      'invalid CN fields',
-    );
+    ).rejects.toThrow('Use an integer vocabulary offset from 0 to 10000.');
+    expect(adapter).not.toHaveBeenCalled();
+    expect(() =>
+      projectLearnedLexemes(
+        { ...page(), learnedLexemes: [{ ...lexeme, text: 'x'.repeat(257) }] },
+        { ...pair, skills: [[skill]] },
+        { offset: 0, limit: 1, sortBy: 'LEARNED_DATE' },
+      ),
+    ).toThrow('invalid CN fields');
     expect(
       await callTool(createServer(), 'duolingo_get_known_words', {
         language_abbr: 'en',
@@ -630,21 +430,67 @@ describe('CN learned vocabulary client', () => {
 });
 
 describe('CN vocabulary MCP and CLI', () => {
-  it('returns a bounded known_words page through MCP', async () => {
-    route = ({ url }) => {
-      if (url?.includes('supported-courses')) return catalogue;
-      if (url?.includes('learned-lexemes')) return page();
-      if (url?.includes('skills{')) return skillsBody();
-      return self;
-    };
+  it.each([
+    ['--sort-by', 'MARK_BAD', '--sort-by', 'ALPHABETICAL'],
+    ['--sort-by=LEARNED_DATE', '--sort-by=MARK_BAD', '--sort-by=ALPHABETICAL'],
+    ['--sort-by=ALPHABETICAL', '--sort-by=MARK_BAD'],
+    ['--offset', '10001'],
+    ['--offset=10001', '--offset=0'],
+  ])(
+    'rejects every invalid vocabulary option before dispatch (%s %s)',
+    async (...args) => {
+      const out = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+      const err = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      const message = args[0].startsWith('--offset')
+        ? 'Use an integer vocabulary offset from 0 to 10000.'
+        : 'Use LEARNED_DATE or ALPHABETICAL.';
+      const status = await main(['known-words', 'en', ...args]);
+      expect(adapter).not.toHaveBeenCalled();
+      expect(status).toBe(1);
+      expect(out).not.toHaveBeenCalled();
+      expect(err.mock.calls).toEqual([[`[duolingo] Error: ${message}\n`]]);
+    },
+  );
+
+  it('rejects MCP vocabulary offsets above 10000 before dispatch', async () => {
+    const text = await callTool(createServer(), 'duolingo_get_known_words', {
+      language_abbr: 'en',
+      offset: 10001,
+    });
+    expect(text).toContain('Use an integer vocabulary offset from 0 to 10000.');
+    expect(adapter).not.toHaveBeenCalled();
+  });
+
+  it('keeps distinct senses at the inclusive server offset bound', async () => {
+    const result = projectLearnedLexemes(
+      {
+        learnedLexemes: [lexeme, { ...lexeme, translations: ['喂'] }],
+        pagination: {
+          totalLexemes: 10002,
+          requestedPageSize: 2,
+          pageSize: 2,
+          previousStartIndex: 9998,
+          nextStartIndex: null,
+        },
+      },
+      { ...pair, skills: [[skill]] },
+      { offset: 10000, limit: 2, sortBy: 'LEARNED_DATE' },
+    );
+    expect(result.learnedLexemes.map((row) => row.translations)).toEqual([
+      ['你好'],
+      ['喂'],
+    ]);
+    expect(result.coverage).toContain('No stable snapshot');
+  });
+
+  it('blocks valid vocabulary calls through MCP', async () => {
     const text = await callTool(createServer(), 'duolingo_get_known_words', {
       language_abbr: 'en',
       limit: 1,
       response_format: 'json',
     });
-    expect(text).toContain('"text": "hello"');
-    expect(text).toContain('"isNew": true');
-    expect(text).not.toContain('cdn.example');
+    expect(text).toContain('BLOCKED');
+    expect(adapter).not.toHaveBeenCalled();
   });
 
   it('rejects chinaKnownWords outside CN', async () => {
@@ -656,12 +502,6 @@ describe('CN vocabulary MCP and CLI', () => {
   });
 
   it('runs CN known-words on the CLI and rejects Global sort options', async () => {
-    route = ({ url }) => {
-      if (url?.includes('supported-courses')) return catalogue;
-      if (url?.includes('learned-lexemes')) return page();
-      if (url?.includes('skills{')) return skillsBody();
-      return self;
-    };
     const stdout: string[] = [];
     const stderr: string[] = [];
     const out = vi
@@ -681,13 +521,17 @@ describe('CN vocabulary MCP and CLI', () => {
         await main([
           'known-words',
           'en',
+          '--offset',
+          '0',
           '--limit',
           '1',
           '--sort-by',
           'ALPHABETICAL',
         ]),
-      ).toBe(0);
-      expect(stdout.join('')).toContain('hello');
+      ).toBe(1);
+      expect(stdout).toEqual([]);
+      expect(stderr.join('')).toContain('BLOCKED');
+      expect(adapter).not.toHaveBeenCalled();
       vi.stubEnv('DUOLINGO_REGION', 'global');
       resetClient();
       expect(
@@ -709,7 +553,7 @@ describe('CN vocabulary MCP and CLI', () => {
   });
 });
 
-describe('CN vocabulary response-header gates', () => {
+describe('CN skills response-header gates', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.stubEnv('DUOLINGO_USERNAME', 'fixture');
@@ -732,7 +576,7 @@ describe('CN vocabulary response-header gates', () => {
       callback: (stream: PassThrough) => void,
     ) => {
       expect(options.hostname).toBe('www.duolingo.cn');
-      expect(['GET', 'POST']).toContain(options.method);
+      expect(options.method).toBe('GET');
       const index = ++count;
       const req = new Writable({
         write(_chunk, _enc, done) {
@@ -757,77 +601,181 @@ describe('CN vocabulary response-header gates', () => {
   }
 
   function bodyFor(path: string) {
-    if (path.includes('supported-courses')) return catalogue;
-    if (path.includes('learned-lexemes/count')) return { lexemeCount: 2 };
-    if (path.includes('learned-lexemes'))
-      return {
-        learnedLexemes: [lexeme],
-        pagination: {
-          totalLexemes: 1,
-          requestedPageSize: 10,
-          pageSize: 1,
-          previousStartIndex: null,
-          nextStartIndex: null,
-        },
-      };
-    if (path.includes('skills')) return skillsBody();
-    return self;
+    return path.includes('skills')
+      ? { ...self, currentCourse: { ...pair, skills: [[skill]] } }
+      : self;
   }
 
   it.each([429, 401] as const)(
-    'gates vocabulary POST at headers: %s',
+    'gates skills GET at headers: %s',
     async (status) => {
       const client = account();
       const requests = intercept((_index, stream, options) => {
         const path = String(options.path);
-        if (!path.includes('learned-lexemes')) {
+        if (!path.includes('skills')) {
           headers(stream, 200);
           stream.end(JSON.stringify(bodyFor(path)));
           return;
         }
-        expect(options.method).toBe('POST');
+
         headers(stream, status);
         stream.end('{}');
       });
-      await expect(
-        client.learnedLexemes({ language_abbr: 'en' }),
-      ).rejects.toMatchObject({
+      await expect(client.currentCourseSkills()).rejects.toMatchObject({
         code: status === 429 ? 'RATE_LIMIT' : 'AUTH',
       });
       await expect(client.user()).rejects.toMatchObject({
         code: status === 429 ? 'RATE_LIMIT' : 'AUTH',
       });
-      expect(requests.mock.calls.length).toBeGreaterThanOrEqual(3);
+      expect(requests.mock.calls.length).toBeGreaterThanOrEqual(1);
     },
   );
 
   it.each([
     [206, {}],
     [200, { 'content-range': 'bytes 0-15/300' }],
-  ] as const)(
-    'rejects partial vocabulary POST HTTP %s',
-    async (status, extra) => {
-      intercept((_index, stream, options) => {
-        const path = String(options.path);
-        const partial = path.includes('learned-lexemes');
-        headers(stream, partial ? status : 200, partial ? extra : {});
-        stream.end(JSON.stringify(bodyFor(path)));
-      });
-      await expect(
-        account().learnedLexemes({ language_abbr: 'en' }),
-      ).rejects.toMatchObject({ code: 'INVALID_BODY' });
-    },
-  );
+  ] as const)('rejects partial skills GET HTTP %s', async (status, extra) => {
+    intercept((_index, stream, options) => {
+      const path = String(options.path);
+      const partial = path.includes('skills');
+      headers(stream, partial ? status : 200, partial ? extra : {});
+      stream.end(JSON.stringify(bodyFor(path)));
+    });
+    await expect(account().currentCourseSkills()).rejects.toMatchObject({
+      code: 'INVALID_BODY',
+    });
+  });
 
-  it('accepts a complete vocabulary POST through the Node adapter', async () => {
+  it('accepts a complete skills GET through the Node adapter', async () => {
     intercept((_index, stream, options) => {
       headers(stream, 200);
       stream.end(JSON.stringify(bodyFor(String(options.path))));
     });
-    await expect(
-      account().learnedLexemes({ language_abbr: 'en' }),
-    ).resolves.toMatchObject({
-      learnedLexemes: [{ text: 'hello', translations: ['你好'], isNew: true }],
+    await expect(account().currentCourseSkills()).resolves.toMatchObject({
+      skills: [[skill]],
     });
+  });
+});
+
+describe('CN public web words page selectors', () => {
+  const level = (
+    skillId: string,
+    state: string,
+    finishedSessions: number,
+    type = 'skill',
+  ) => ({
+    type,
+    state,
+    finishedSessions,
+    pathLevelClientData: { skillId },
+  });
+  const resolvedPath = [
+    {
+      levels: [
+        level('z', 'passed', 4),
+        level('x', 'locked', 0),
+        level('a', 'legendary', 2),
+      ],
+    },
+    {
+      levels: [
+        level('z', 'passed', 9),
+        level('b', 'active', 0),
+        level('j', 'unit_test', 1),
+        level('c', 'passed', 3),
+        level('q', 'passed', 1, 'story'),
+      ],
+    },
+    { levels: [level('later', 'passed', 1)] },
+  ];
+  const rows = [
+    { finishedLevels: 1, finishedSessions: 4, skillId: { id: 'z' } },
+    { finishedLevels: 1, finishedSessions: 2, skillId: { id: 'a' } },
+    { finishedLevels: 1, finishedSessions: 3, skillId: { id: 'c' } },
+    { finishedLevels: 0, finishedSessions: 0, skillId: { id: 'b' } },
+  ];
+  const state = {
+    resolvedPath,
+    learningLanguage: 'en',
+    fromLanguage: 'zh',
+    catalogue: { wordsListView: { supportedCourses: { en: ['zh-CN'] } } },
+    hasActiveNYPDiscount: false,
+    currentCount: 73,
+    lastCountOnWordsList: 17,
+  };
+
+  it('uses first skill in path order, includes the whole active unit, appends active last', () => {
+    expect(progressedSkills(resolvedPath)).toEqual(rows);
+    expect(
+      progressedSkills([
+        { levels: [level('z', 'passed', 4), level('z', 'active', 1)] },
+      ]),
+    ).toEqual(rows.slice(0, 1));
+    expect(
+      progressedSkills([
+        { levels: [level('z', 'passed', 4), level('s', 'active', 3, 'story')] },
+      ]),
+    ).toEqual(rows.slice(0, 1));
+  });
+  it('matches the no-active slice and refuses missing input instead of fabricating progress', () => {
+    expect(progressedSkills([resolvedPath[0], resolvedPath[2]])).toEqual(
+      rows.slice(0, 2),
+    );
+    expect(progressedSkills([resolvedPath[0]])).toEqual([]);
+    expect(() => progressedSkills(undefined)).toThrow();
+    expect(() =>
+      progressedSkills([
+        { levels: [{ state: 'active', type: 'skill', finishedSessions: 0 }] },
+      ]),
+    ).toThrow('skill ID');
+  });
+  it('pins the pre-visit count, uses actual loaded length and checks equality before reset', () => {
+    const snapshot = { ...state };
+    const request = wordsPage(snapshot);
+    snapshot.lastCountOnWordsList = 73;
+    expect(request(0, true)).toEqual({
+      learningLanguage: 'en',
+      fromLanguage: 'zh',
+      progressedSkills: rows,
+      limit: 50,
+      sortBy: 'LEARNED_DATE',
+      startIndex: 0,
+      lastTotalLexemeCount: 17,
+    });
+    expect(request(38, false)).toMatchObject({
+      startIndex: 38,
+      lastTotalLexemeCount: 17,
+    });
+    expect(request(38, true, 'ALPHABETICAL')).toMatchObject({
+      startIndex: 0,
+      sortBy: 'ALPHABETICAL',
+      lastTotalLexemeCount: 17,
+    });
+    expect(request(73, true)).toBeNull();
+    expect(request(74, false)?.startIndex).toBe(74);
+    expect(wordsPage({ ...state, currentCount: 0 })(0, true)).toBeNull();
+  });
+  it('rejects unknown or denied selectors even with a supported language pair', () => {
+    for (const hasActiveNYPDiscount of [true, undefined])
+      expect(() => wordsPage({ ...state, hasActiveNYPDiscount })).toThrow();
+    expect(() => wordsPage({ ...state, fromLanguage: 'fr' })).toThrow();
+    expect(() => wordsPage({ ...state, lastCountOnWordsList: NaN })).toThrow();
+  });
+  it('selects NYP offers including unactivated entries, with strict expiration for activated ones', () => {
+    const offer = {
+      discountType: 'NEW_YEARS_2027',
+      expirationTime: 10,
+      isActivated: true,
+    };
+    expect(hasNypOffer([offer], 9)).toBe(true);
+    expect(hasNypOffer([offer], 10)).toBe(false);
+    expect(hasNypOffer([{ ...offer, isActivated: false }], 11)).toBe(true);
+    expect(
+      hasNypOffer([{ ...offer, discountType: 'NEW_YEARS_2024_FAKE' }], 9),
+    ).toBe(true);
+    expect(hasNypOffer([{ ...offer, discountType: 'NEW_YEARS_2024' }], 9)).toBe(
+      false,
+    );
+    expect(() => hasNypOffer(undefined, 9)).toThrow();
   });
 });

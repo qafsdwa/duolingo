@@ -13,6 +13,12 @@ import {
   DuolingoClientError,
   DuolingoNotFoundError,
 } from '../client/errors.js';
+import { vocabSort, type VocabQuery } from '../client/china-vocab.js';
+import {
+  MAX_VOCAB_OFFSET,
+  vocabOffset,
+  vocabOffsetError,
+} from '../client/china-pagination.js';
 import { startMcpServer } from '../mcp.js';
 import { handleError } from '../tools/helpers.js';
 import { version } from '../version.js';
@@ -81,7 +87,7 @@ export function buildProgram(options: CliOptions = {}): Command {
     .description(
       'Read your Duolingo data: profile, streak, XP, courses, topics, words and more,\n' +
         'and switch your active course.\n' +
-        'DUOLINGO_REGION=cn limits commands to user, courses, languages, progress, streak, xp, health, currencies, calendar, current-course-skills, learned-skills, known-words, xp-summaries, course-path, settings, streak-goal, friends, language, topics and shop.\n' +
+        'DUOLINGO_REGION=cn limits commands to user, courses, languages, progress, streak, xp, health, currencies, calendar, current-course-skills, learned-skills, known-words (blocked), xp-summaries, course-path, settings, streak-goal, friends, language, topics and shop.\n' +
         'Credentials: DUOLINGO_USERNAME and DUOLINGO_JWT, from the environment or\n' +
         '~/.config/duolingo/config (include DUOLINGO_REGION, KEY=VALUE, mode 0600).',
     )
@@ -296,36 +302,52 @@ export function buildProgram(options: CliOptions = {}): Command {
       show(() => topicsView({ language_abbr: abbr, ...opts })),
     );
 
-  paged('known-words <abbr>')
+  program
+    .command('known-words <abbr>')
+    .option(
+      '--offset <position>',
+      `CN only: zero-based server startIndex, 0–${MAX_VOCAB_OFFSET} (default 0)`,
+      (value) => {
+        const parsed = vocabOffset.safeParse(index(value));
+        if (!parsed.success) throw new DuolingoClientError(vocabOffsetError);
+        return parsed.data;
+      },
+    )
+    .option(
+      '--limit <count>',
+      'CN only: server page size 1–20 (default 10)',
+      index,
+    )
     .description(
-      "Words learned in a language (e.g. 'fr'). CN pages current-course lexemes",
+      "Words learned in a language (e.g. 'fr'). CN POST BLOCKED before HTTP, side effects unverified. No stable snapshot across pages. Equal text may have different senses.",
     )
     .addOption(usernameOption())
-    .addOption(
-      new Option(
-        '--sort-by <order>',
-        'CN only: LEARNED_DATE (default) or ALPHABETICAL',
-      ),
+    .option(
+      '--sort-by <order>',
+      'CN only: LEARNED_DATE (default) or ALPHABETICAL',
+      (value) => {
+        const parsed = vocabSort.safeParse(value);
+        if (!parsed.success)
+          throw new DuolingoClientError('Use LEARNED_DATE or ALPHABETICAL.');
+        return parsed.data;
+      },
     )
-    .action((abbr: string, opts: UserOpts & { sortBy?: string }) => {
-      if (opts.sortBy !== undefined && process.env.DUOLINGO_REGION !== 'cn')
-        throw new DuolingoClientError('Sort options require CN.');
-      if (
-        opts.sortBy !== undefined &&
-        opts.sortBy !== 'LEARNED_DATE' &&
-        opts.sortBy !== 'ALPHABETICAL'
-      )
-        throw new DuolingoClientError('Use LEARNED_DATE or ALPHABETICAL.');
-      return show(async () => {
-        const query = {
-          language_abbr: abbr,
-          ...opts,
-          sort_by: opts.sortBy as 'LEARNED_DATE' | 'ALPHABETICAL' | undefined,
-        };
-        if (process.env.DUOLINGO_REGION !== 'cn') return knownWordsView(query);
-        return chinaKnownWords(query);
-      });
-    });
+    .action(
+      (abbr: string, opts: UserOpts & { sortBy?: VocabQuery['sort_by'] }) => {
+        if (opts.sortBy !== undefined && process.env.DUOLINGO_REGION !== 'cn')
+          throw new DuolingoClientError('Sort options require CN.');
+        return show(async () => {
+          const query = {
+            language_abbr: abbr,
+            ...opts,
+            sort_by: opts.sortBy,
+          };
+          if (process.env.DUOLINGO_REGION !== 'cn')
+            return knownWordsView(query);
+          return chinaKnownWords(query);
+        });
+      },
+    );
 
   paged('learned-skills <abbr>')
     .description(

@@ -200,12 +200,11 @@ export function registerChinaTools(server: McpServer): void {
     {
       title: 'CN learned vocabulary',
       description:
-        'Page learned lexemes for your current CN course after the words-list catalogue check. Preserves text, translations, isNew and LEARNED_DATE or ALPHABETICAL order. No audio, mastery or complete-history claim.',
+        'CN vocabulary is BLOCKED. Valid inputs return an error without HTTP. Page eligibility and POST effects are unverified. No stable snapshot across pages.',
       inputSchema: input({
         username: usernameField,
         language_abbr: chinaLanguageCode,
         ...vocabPageFields,
-        ...pageFields,
         response_format: ResponseFormatSchema,
       }),
       annotations: READ_ONLY,

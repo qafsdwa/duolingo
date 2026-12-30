@@ -105,17 +105,27 @@ are in the [README](https://github.com/udondan/duolingo#docker-mcp-toolkit).
 
 For a local image built from the CN branch, pass `-e DUOLINGO_REGION=cn` with
 credentials for [Duolingo China](https://www.duolingo.cn). Do not use CN
-credentials with the published international image. The live local candidate includes 19 reads for the signed-in account and catalogue. This experimental branch adds bounded `known-words`. It supports `user`, `courses`, `languages`, `progress`, `streak`,
+credentials with the published international image. The live local candidate includes 19 reads for the signed-in account and catalogue. This experimental branch lists a blocked `known-words`. It supports `user`, `courses`, `languages`, `progress`, `streak`,
 `xp`, `health`, `currencies`, `current-course-skills`, `learned-skills <abbr>`,
 `calendar`, `xp-summaries`, `course-path`, `settings`,
-`streak-goal`, `language`, `topics`, `friends`, `shop` and experimental `known-words`. Following is limited to five entries with cumulative XP.
+`streak-goal`, `language`, `topics`, `friends`, and `shop`. Following is limited to five entries with cumulative XP.
 Shop reports catalogue prices. Missing, null and exactly empty names map to null.
 Use `course-path` to list sections of the current course and `--section-index`
 to see units and any reported teaching objectives. Precise active Level position
 and session counts are unavailable because the experimental read repeatedly timed out.
 Local paging uses `--offset`
 and `--limit` (1–20). XP summaries use UTC dates. Retention and the unit of
-`totalSessionTime` are unknown. Experimental CN `known-words` pages current-course lexemes after the words-list catalogue check. CN excludes leaderboard, TTS, review history and direct export. Skills show current-course counts only. Learned means
+`totalSessionTime` are unknown.
+
+CN `known-words` and `duolingo_get_known_words` are **BLOCKED**. They validate
+arguments and return an error before HTTP. The SDK count is blocked too.
+The offline candidate accepts server `startIndex` via `--offset` (`offset`,
+0–10000), `--limit` (`limit`, 1–20) and `--sort-by` (`sort_by`,
+`LEARNED_DATE` or `ALPHABETICAL`). The web page requests 50 rows at a time.
+Eligibility, path and visit state, pagination and POST effects remain unverified.
+Pages have no stable snapshot. Keep equal spellings with distinct senses.
+
+CN excludes leaderboard, TTS, review history and direct export. Skills show current-course counts only. Learned means
 at least one finished level. Calendar shows returned XP by UTC+08:00 day,
 with no guaranteed range or course and unknown gaps. Course switching and practice sessions are disabled.
 Calendar days and daily gain details are paged in CLI and MCP, 10 rows by
@@ -141,7 +151,7 @@ The full tool table below describes the international default.
 
 ## Tools and commands
 
-All tools are read-only except `duolingo_switch_course`, which changes the
+All Global tools are read-only except `duolingo_switch_course`, which changes the
 active course of your account (in the Duolingo apps too). Each CLI command has a
 tool:
 

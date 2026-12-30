@@ -25,10 +25,11 @@ import {
   DuolingoClientError,
   toRequestError,
 } from './errors.js';
-import { parseRetryAfter, retryAfterMs } from './retry.js';
+import { parseRetryAfter, retryAfterMs, withRetries } from './retry.js';
 
 import {
   validate,
+  vocabOffsetError,
   pageSchema,
   pageInfo,
   type Page,
@@ -50,12 +51,8 @@ import {
   type TopicQuery,
 } from './china-projections.js';
 import {
-  chinaHttp,
-  chinaPendingKey,
-  chinaSend,
-  loadLearnedLexemeCount,
-  loadLearnedLexemes,
-  type ChinaVocabClient,
+  vocabQuery,
+  vocabCountQuery,
   type VocabCountQuery,
   type VocabQuery,
 } from './china-vocab.js';
@@ -184,12 +181,7 @@ export class ChinaProfile {
     if (error.code === 'AUTH' || error.code === 'CHALLENGE') this.#halt = error;
   }
 
-  async #attempt(
-    url: string,
-    maxContentLength: number,
-    signal: AbortSignal,
-    post?: unknown,
-  ) {
+  async #attempt(url: string, maxContentLength: number, signal: AbortSignal) {
     this.#guard();
     let stopped: DuolingoClientError | undefined;
     const probe = new AbortController();
@@ -219,11 +211,9 @@ export class ChinaProfile {
         maxContentLength,
         signal: AbortSignal.any([signal, probe.signal]),
       };
-      const { data, status, headers } = await chinaHttp(
-        this.#http,
+      const { data, status, headers } = await this.#http.get<unknown>(
         url,
         config,
-        post,
       );
       if (
         status === 206 ||
@@ -257,20 +247,14 @@ export class ChinaProfile {
     }
   }
 
-  #start(
-    key: string,
-    url: string,
-    maxContentLength = 2 * 1024 * 1024,
-    post?: unknown,
-  ): PendingRead {
+  #start(url: string, maxContentLength = 2 * 1024 * 1024): PendingRead {
     if (this.#pending.size >= 2)
       throw new DuolingoClientError('CN request capacity reached.', 'BUSY');
     const controller = new AbortController();
     const deadline = AbortSignal.timeout(10000);
     const signal = AbortSignal.any([controller.signal, deadline]);
-    const send = () => this.#attempt(url, maxContentLength, signal, post);
-    // Vocabulary POSTs are queries, but they are still not retried.
-    const request = chinaSend(send, post, signal)
+    const send = () => this.#attempt(url, maxContentLength, signal);
+    const request = withRetries(send, signal)
       .catch((error: unknown) => {
         if (deadline.aborted)
           throw new DuolingoClientError(
@@ -279,13 +263,13 @@ export class ChinaProfile {
           );
         throw toRequestError(error);
       })
-      .finally(() => this.#remove(key, pending));
+      .finally(() => this.#remove(url, pending));
     const pending: PendingRead = { controller, request, subscribers: 0 };
-    this.#pending.set(key, pending);
+    this.#pending.set(url, pending);
     return pending;
   }
 
-  #fetch(url: string, maxContentLength?: number, post?: unknown) {
+  #fetch(url: string, maxContentLength?: number) {
     const caller = chinaCaller.getStore();
     const cancelled = new DuolingoClientError(
       'CN request cancelled.',
@@ -293,9 +277,8 @@ export class ChinaProfile {
     );
     if (caller?.aborted) throw cancelled;
     this.#guard();
-    const key = chinaPendingKey(url, post);
     const pending =
-      this.#pending.get(key) ?? this.#start(key, url, maxContentLength, post);
+      this.#pending.get(url) ?? this.#start(url, maxContentLength);
     if (pending.subscribers >= 16)
       throw new DuolingoClientError('Too many CN subscribers.', 'BUSY');
     pending.subscribers++;
@@ -304,7 +287,7 @@ export class ChinaProfile {
       const cancel = () => {
         reject(cancelled);
         if (--pending.subscribers === 0) {
-          this.#remove(key, pending);
+          this.#remove(url, pending);
           pending.controller.abort();
         }
       };
@@ -459,21 +442,24 @@ export class ChinaProfile {
     };
   }
 
-  #vocab(): ChinaVocabClient {
-    return {
-      id: this.#id,
-      currentCourseSkills: (username) => this.currentCourseSkills(username),
-      get: (url, max) => this.#fetch(url, max),
-      post: (url, body, max) => this.#fetch(url, max, body),
-    };
+  // No POST transport until page eligibility, input provenance and
+  // server-side non-mutation have been independently verified.
+  async learnedLexemeCount(query: VocabCountQuery): Promise<never> {
+    validate(vocabCountQuery, query);
+    return Promise.reject(
+      new DuolingoClientError(
+        'CN vocabulary POST BLOCKED pending verification.',
+      ),
+    );
   }
 
-  learnedLexemeCount(query: VocabCountQuery) {
-    return loadLearnedLexemeCount(this.#vocab(), query);
-  }
-
-  learnedLexemes(query: VocabQuery) {
-    return loadLearnedLexemes(this.#vocab(), query);
+  async learnedLexemes(query: VocabQuery): Promise<never> {
+    validate(vocabQuery, query, vocabOffsetError);
+    return Promise.reject(
+      new DuolingoClientError(
+        'CN vocabulary POST BLOCKED pending verification.',
+      ),
+    );
   }
 
   async skillsPage(

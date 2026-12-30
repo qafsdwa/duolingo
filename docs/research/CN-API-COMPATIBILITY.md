@@ -1,21 +1,26 @@
 # Duolingo CN 阶段 A · API 兼容性与探测边界
 
-## Experimental vocabulary branch · 2026-12-30
+## CN 词汇上线状态 · BLOCKED
+
+已移除 CN 词汇 POST 传输和旧技能映射。CLI、MCP、SDK 列表和 SDK 计数校验参数后均在 HTTP 前拒绝。P2 的 offset 0–10000、limit 1–20、排序及单页连续性检查保留为离线候选。网页使用处理后的路径、访问前计数和 50 条批次。现有 GET 缺少必要字段和本地状态，目录命中不能放行。历史 HTTP 200、查询意图和 MCP 提示不能证明只读，也不能保证跨页快照或按词文本去重。
+
+[公开脚本证据、限制及后续只读方案](CN-WEB-API-EVIDENCE-20261230.md#公开脚本静态复核)。下文实验分支描述均为历史记录，当前状态以上述阻断为准。
+
+## Historical experimental vocabulary branch · 2026-12-30
 
 This section describes `cursor/cn-vocab-experimental-e98a`, branched from
 `feat/cn-final-sprint` at `7bff6a0ed99322595c08f58ee7b3a350ca9ef382`. It does
 not change `main` or the live 19-tool `feat/cn-final-sprint` surface.
 Historical conclusions below remain the record of earlier probes.
 
-Authenticated CN verification on `https://www.duolingo.cn` established the
-following contracts. No account identifiers, vocabulary items, progress
+Earlier authenticated CN checks recorded the following samples. No account identifiers, vocabulary items, progress
 values, tokens or raw payloads are retained here.
 
 | Request | Observed result | Implementation bound |
 | --- | --- | --- |
 | `GET /2017-06-30/words-list/supported-courses` | HTTP 200. `zh-CN` is present in both `wordsListView.supportedCourses.en` and `wordsPracticeSession.supportedCourses.en`. The official CN bundle normalizes `zh` to `zh-CN` before `supportedCourses[learning].includes(from)`. | Catalogue GET is required before any vocabulary POST. Only `zh` is rewritten to `zh-CN` for that check. Request URLs keep the course's own language codes. |
 | `GET /2017-06-30/users/{self}?fields=id,currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}` | HTTP 200 with current-course skills. `finishedLevels` and `finishedLessons` are integer or null. | Existing identity-checked skills read. Null counts are sent as zero in `progressedSkills`; idle skills with both counts missing, null or zero are omitted. |
-| `POST /2017-06-30/users/{self}/courses/{learning}/{from}/learned-lexemes/count` body `{progressedSkills:[{finishedLevels,finishedSessions,skillId:{id}}]}` | HTTP 200 `{lexemeCount}`. Query-style POST. | Allowlisted SDK read `cn.learnedLexemeCount`. Count body has no `lastTotalLexemeCount`. |
+| `POST /2017-06-30/users/{self}/courses/{learning}/{from}/learned-lexemes/count` body `{progressedSkills:[{finishedLevels,finishedSessions,skillId:{id}}]}` | HTTP 200 `{lexemeCount}`. Query-style POST. | Allowlisted SDK candidate `cn.learnedLexemeCount`. Count body has no `lastTotalLexemeCount`. |
 | `POST /2017-06-30/users/{self}/courses/{learning}/{from}/learned-lexemes?sortBy=LEARNED_DATE\|ALPHABETICAL&startIndex=&limit=` body `{lastTotalLexemeCount:0, progressedSkills:[...]}` | HTTP 200 with `learnedLexemes[{text,translations,audioURL,isNew}]` and `pagination{totalLexemes,requestedPageSize,pageSize,previousStartIndex,nextStartIndex}`. | Experimental CN `known_words` / `known-words` returns one server page, default 10, maximum 20. Output keeps `text`, `translations`, `isNew`, requested sort and pagination metadata. `audioURL` is dropped. |
 | `GET /2023-05-23/users/{self}?fields=id,currentCourse{learningLanguage,fromLanguage,pathSectioned{index,units{unitIndex,guidebook{url}}}}` | HTTP 200 with static guidebook URLs. Replacing `iOS` with `web` and fetching without credentials returned HTTP 200 JSON containing `elements` and `resourcesToPrefetch`. | Documented only. This experimental vocabulary branch does not add a guidebook tool, and CN credentials are never forwarded to a CDN. |
 
@@ -32,7 +37,7 @@ CN MCP surface is the previous 19 read-only tools plus
 Already evidenced, and not expanded by this branch:
 
 - The official `duolingo.cn` web bundle uses `learned-lexemes` and
-  `learned-lexemes/count` as read-only vocabulary queries.
+  `learned-lexemes/count` with vocabulary query intent. Server-side effects remain unverified.
 - A 2026-12-30 authenticated live check returned HTTP 200 for the catalogue
   GET, the current-course skills GET, one `learned-lexemes/count` POST, and
   one single-page `learned-lexemes` POST. Response field types matched the
@@ -42,10 +47,11 @@ Still an explicit pre-merge live verification gate. These items are **not**
 closed by the single-page check or by the offline tests:
 
 - Independent live verification of continuous multi-page traversal, confirming
-  that successive `startIndex` values advance without gaps or duplicates.
+  how successive `startIndex` values and totals behave. A traversal cannot
+  establish a stable snapshot or rule out future gaps and repeats.
 - A before/after read-only non-mutation check across the two vocabulary POSTs.
 - A live skill-progress mapping check that the `progressedSkills` payload
-  matches the current-course skill counts actually used by the official page.
+  matches the transformed web path rather than legacy skill counts.
 
 Until those gates are independently verified, this remains an experimental
 branch. Do not treat the live 19-tool `feat/cn-final-sprint` or `main`
@@ -80,7 +86,7 @@ surfaces as updated.
 | 15 | `language_details` | 新增部分，精确名称匹配本人课程，保留多来源与 ID，当前 ID 不一致时未知 |
 | 16 | `language_progress` | 部分，同目标语分课程 XP，可选分页，无等级、流利度或掌握度 |
 | 17 | `topics` | 新增部分，当前技能标题与进度，保留分组与顺序。known 为完成等级正数，unknown 为零，两者均排除空值，拒绝 golden/reviewable |
-| 18 | `known_words` | 实验分支启用：目录将 `zh` 规范为 `zh-CN` 后，当前课程可分页读取 learned-lexemes；直播 19 工具面仍禁用 |
+| 18 | `known_words` | 早期实验分支曾启用，现已阻断。历史行为：目录将 `zh` 规范为 `zh-CN` 后，当前课程可分页读取 learned-lexemes；直播 19 工具面仍禁用 |
 | 19 | `learned_skills` | 部分，当前课程正数完成等级，按原组分页 |
 | 20 | `language_voices` | 禁用，无独立只读声线目录，不创建会话 |
 | 21 | `audio_url` | 禁用，无独立 URL 契约，不拼接 CDN 地址 |

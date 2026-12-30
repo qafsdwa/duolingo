@@ -46,6 +46,20 @@ class OfflineSmoke(unittest.TestCase):
             return result.stderr
         return result.stdout
 
+    def test_vocabulary_options(self):
+        help_text = self.cli("known-words", "--help", count=0)
+        self.assertIn("server startIndex", help_text)
+        self.assertIn("0–10000", help_text)
+        self.assertIn("BLOCKED", self.cli("known-words", "en", status=1, count=0))
+        for args in [
+            ["--sort-by", "MARK_BAD", "--sort-by", "ALPHABETICAL"],
+            ["--sort-by=MARK_BAD", "--sort-by=LEARNED_DATE"],
+        ]:
+            error = self.cli("known-words", "en", *args, status=1, count=0)
+            self.assertEqual(error, "[duolingo] Error: Use LEARNED_DATE or ALPHABETICAL.\n")
+        error = self.cli("known-words", "en", "--offset", "10001", status=1, count=0)
+        self.assertIn("offset from 0 to 10000", error)
+
     def test_study(self):
         self.assertIn("unknown objective", self.cli("course-path", "--section-index", "7", "-f", "markdown"))
         self.assertIsNone(json.loads(self.cli("xp-summaries", self.start))["summaries"][0]["dailyGoalXp"])
@@ -243,6 +257,13 @@ class OfflineSmoke(unittest.TestCase):
                                      ["duolingo_switch_course"])
                     return
                 self.assertEqual(len(tools), 20)
+                words = next(t for t in tools if t["name"] == "duolingo_get_known_words")
+                self.assertIn("BLOCKED", words["description"])
+                fields = words["inputSchema"]["properties"]
+                self.assertEqual(fields["offset"]["maximum"], 10000)
+                self.assertIn("server startIndex", fields["offset"]["description"])
+                self.assertIn("Server page size", fields["limit"]["description"])
+                self.assertIn("No stable snapshot", words["description"])
                 self.assertNotIn("duolingo_get_course_level_progress", [t["name"] for t in tools])
                 self.assertEqual(call("language_details", language_name="English")["courses"][0]["xp"], 0)
                 self.assertEqual(call("topics", language_abbr="en")["skills"][0][0]["name"], "Sample")

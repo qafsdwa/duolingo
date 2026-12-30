@@ -1,6 +1,50 @@
 # 中国区网页接口追加取证 · 2026-12-30
 
-## 取证范围
+## CN 词汇上线状态 · BLOCKED
+
+已移除 CN 词汇 POST 传输和旧技能映射。CLI、MCP、SDK 列表和 SDK 计数校验参数后均在 HTTP 前拒绝。P2 的 offset 0–10000、limit 1–20、排序及单页连续性检查保留为离线候选。网页使用处理后的路径、访问前计数和 50 条批次。现有 GET 缺少必要字段和本地状态，目录命中不能放行。历史 HTTP 200、查询意图和 MCP 提示不能证明只读，也不能保证跨页快照或按词文本去重。
+
+## 公开脚本静态复核
+
+仅扫描指定的七份公开文件，未执行网页 JS。以下偏移是本地文件从 0 开始的字节位置，区间用于定位上下文。散列针对落盘文件，和下方历史传输散列分开。后文早期结论以本节为准。
+
+| 文件 | SHA-256 | 定位 |
+| --- | --- | --- |
+| `learn.html` | `b61deb2ddb137cc283ebdf5e56e1a6f89a69da7ca6f056b825e6312544987e64` | 5834 manifest、7669 初始 4779、7764 app |
+| `manifest.js` | `dec6e7242a84af158e0c1657b7301852e2e72cf4ae124d55103e9e55e94d5ca0` | 2928、3456、3536 对应 3040、4265、4370 |
+| `app.js` | `8eeeb8dcdb4160eef56856541ab0628d13e47581f9e418452f8dda97aa6769a8` | 16559 @424485、84401 @956355 |
+| `4370-a0fa7d12.js` | `22f4eed6eeaa3b106f8fa0fca8ae76eaab320e63372936ac2f3c147980573388` | 32456 @3688、18445 @8384 |
+| `4265-03a131ad.js` | `2f51af5f0f5918be978409b3ffa59ba38ac04b75ed6b82ecf302422688b17322` | 43385 @69、49915 @317，共加载依赖 |
+| `4779-0fb1dea3.js` | `43259e1e06ae14239c8cbe2c8e1f7ba597e3d6e517bce73d78e405a7d84121c1` | 80254 @650297 |
+| `3040-e863ad78.js` | `f48c359b90cdcad32edf312619a5abb3134e302cdd78c43362333e8d8fc1e0c0` | 73413 @69 |
+
+### 路由、输入与资格
+
+- app 94395 @376688–376888、391960 和 88868 @998498、999296 将词表路由关联到 cr、Js、Xs。Xs 加载 4265、4370 的 32456。Js 对应 3040 的 73413，包装布局并传递 children。cr @381864 标为 UnavailableInZombieMode，@381001 指向未提供的 8946 / 80993（manifest @5903）。无法证明外层限制、入口曝光、实际挂载或账户资格。
+- 4370 的 32456 @3688–4160、5400–6100 通过 42659.Rv/iH 取 user.fromLanguage、user.learningLanguage（app @219047–220751），网址保留原码。16559.pz → U → Hi（app @424992、432304、484121–484571），本人 ID 取 16086.Jb 的认证主体（@432894、1106275、1106832）。列表正文只有 lastTotalLexemeCount、progressedSkills，查询参数为 limit、sortBy、startIndex。包装器默认 200，页面显式 50。Gi 的 count 正文只有 progressedSkills，这批文件未找到 count 调用点，不能套用列表入参来源或资格。
+- 32456.S @7230–8383 要求 learningLanguage 已定义且 84401.PH 通过，否则重定向。PH（app @960355–960740）要求没有 NYP 折扣标志，且 wordsListView.supportedCourses[规范化目标语] 包含规范化来源语。目录来自 user.wordsListSupportedCourses（更新动作 @290543），GET 包装器 @484720 附近。67116.vI(code,false) @814543、821945–823450 将 zh 转 zh-CN，保留 live/visible 集合（中文展开为 zh-CN、zh-TW），其余回退 en。离线模型拒绝未知码，避免错误放行。wordsPracticeSession、29 条阈值及订阅判断只影响这里的练习按钮，不据此认定免费或付费账户可访问列表。
+- 32456 传入的 hasActiveNYPDiscount 是 9832.ZQ() 返回值是否已定义（app @968896）。80164.I9 读取 user.plusDiscounts，tE 调 32499.X0（@245951、247185、247770、976680–977060、1107130–1107940），依赖用户名、学校限制、premium/gold/schools_pro/immersive 库存、站点变现开关与订阅方案。tE 为真才选折扣。67280.p4 @966961、11811.SP @1098452 在正常配置中筛 NEW_YEARS_2024_FAKE 和 NEW_YEARS_2027，先找已激活且 now < expirationTime 的记录，再找首个未激活记录（此步没有时间过滤）。hook 随输入变化重算，并约每 5 秒清除已过期项。18445.bZ @8956–9150 用 Ay 直接判断，和页面 hook 条件不同。75690 @255496、293576–293950 将 secondsUntilExpiration 转成本地截止时间并合并部分旧折扣。单个 GET 无法还原 hook 时序和本地状态。离线 hasNypOffer 只模拟纯筛选，不能签发访问资格。
+
+### 路径、去重与页序
+
+1. app 42659.Oz @221035 按 currentCourseId 选课程。93540.HF @233457–235121 优先按返回顺序展平非空 pathSectioned[].units，否则使用 path。隐藏字母关卡、隐藏奖励、已跳过的 gate 和 uiPersisted.skippedLevelInfo 都可能过滤或推进路径。原始 GET 不等同于这个选择器的输出。
+2. 23275 @909462、911165–911739 按数组顺序找首个 active（不限类型）。S @909683 取到该单元末尾，无 active 时使用 slice(0,-1)，排除最后单元。只选 skill 且状态为 passed 或 legendary（G @916183）。yK(true) @910083–910700 再追加首个 active（仅当它是 skill）。不按关卡索引、时间或熟练程度排序。
+3. 4779 的 80254 @650297–650700 导出 Cb=Ge（@659405）与 jj=Rn（@668966）。jj(rows,false,Cb("skillId")) 遍历未排序数组，按键保留第一条。yK 和 84401.FG（app @960741–961045）各反转一次，最终保持首次出现顺序，后续 active 不覆盖已完成行。FG 对 undefined 路径返回空数组，过滤假值 ID，active 的 finishedLevels 为 0，其余为 1，finishedSessions 原样保留（含 0），skillId.id 取 pathLevelClientData.skillId。离线模型在路径或所需 ID 缺失时拒绝，绝不以旧技能 finishedLessons 代替。
+4. 4370 @3970–4160、5400–6195、6470–7130 初始索引 1 对应 LEARNED_DATE，0 对应 ALPHABETICAL。已加载行数等于 currentCount 时直接返回，连排序重置也先经过此判断。首次或换序从 0 替换，加载更多从现有数组长度追加，并非固定加 50 或跟随 pagination.nextStartIndex。页面未据此证明服务端游标连续性，等值判断也不保证越界时停止。P2 的边界检查独立保留，不自动翻页。
+
+### 访问计数与持久化
+
+18445.uZ（4370 @8384、9200–9650）经 84401.W7（app @963147）读 user.practiceHubInfo[currentCourseId ?? ""].wordsList。currentCount 来自 currentLexemeCount，lastCountOnWordsList 来自 lastVisitLexemeCountOnWordsList，各自空缺时页面取 0。32456 用 useRef 固定挂载时的后者，作为本次各页 lastTotalLexemeCount。不能用 practiceHub 的访问数、实时总数或固定 0 替代。离线模型要求提供已解析的计数。
+
+挂载 effect（4370 @6195）在有课程 ID 时派发 WORDS_LIST_VISITED，location 为 wordsList，另有展示与离开埋点。它不等待请求成功。75690（app @289679–289998）仅在 wordsList 已存在时把当前数写入相应访问槽。18804 @1049164、1049927 将 user 纳入 Redux 持久化，75690 @298748–299003 绑定 redux，97755 @933435–933776 调度保存，2064 @934315 连接 30839 的 State（@1045346、1046633、1047390–1048315）。可见 duo.state 的本地存储路径、可选 gzip 与内存回退。能证明客户端有本地更新和保存逻辑，不能证明某次落盘成功、跨设备同步、服务端写入或 POST 无副作用。未读取任何浏览器存储。
+
+### 最小后续观察方案（未执行）
+
+- 先看本人已有的正常网页观察或脱敏记录，仅核对当前课程是否自然显示入口、是否重定向、请求形状、首行去重规则、访问前计数是否匹配和翻页起点。不要强开路由、改标志、读本地存储、导出 HAR 或重放请求。打开列表本身可能触发 POST、埋点与访问状态更新，不属于纯 GET 验证，本轮不可触发。
+- 仅在另行获准且解除既往 Level 超时停测条件后，最小候选为同一固定本人 2023 GET 的 fields 投影 `id,username,currentCourse{id,learningLanguage,fromLanguage,pathSectioned{index,units{unitIndex,levels{id,type,state,finishedSessions,pathLevelClientData{skillId}}}}}`。新增嵌套字段可投影性未证。只比对本人、课程、结构与顺序，不保存值。目录另用已验证的 supported-courses GET。无重试、限时限量，超时、挑战、限流、身份不符、字段不全或资格不明就停止。
+- 没有证据表明 practiceHubInfo、跳关状态或 hook 结果是可单独取得的 API 字段，不猜测投影，不以更多账号数据替代。需独立确认 count 调用者、网页资格、请求等价、连续分页和服务端无副作用。当前不得进入真实词汇 MCP 只读验收、POST、上线或部署。
+
+## 原取证范围（历史记录）
 
 经授权，仅研究本人正常使用的中国区网页。中国区 `https://www.duolingo.cn/learn` 返回公开 HTML（HTTP 200），该页明确加载官方 CDN `https://d35aaqx5ub95lt.cloudfront.net/js/app-3e13eabf.js`（压缩传输 SHA256 `4aa524226138a99b2aaa694103583a3a35f0b75cf302addb3a2e8e4900829f7a`）。只检查页面引用的公开客户端脚本，未抓取完整私有浏览器会话、未读取其他账号或隐藏资源。当前远程浏览器未暴露本人已登录的本地浏览器，因此**公开客户端静态调用证据与实际授权 GET 响应，不是本人浏览器运行时 HAR 捕获**。
 
@@ -67,8 +111,8 @@
 
 这些结果只支持独立实验分支上的有界词汇读取。`feat/cn-final-sprint` 与 `main` 上的直播 19 工具服务保持不变。练习 POST、会话创建和切课仍不在范围内。
 
-已证实与仍待合并前复核的边界：官方 `duolingo.cn` 网页包将
-`learned-lexemes` 与 `learned-lexemes/count` 用作只读词汇查询。
+已证实与仍待合并前复核的边界：官方 `duolingo.cn` 网页包定义了
+`learned-lexemes` 与 `learned-lexemes/count` 查询包装器，服务端只读性未证。
 2026-12-30 的认证复核只覆盖目录 GET、当前课程技能 GET、一次计数 POST
 和一次单页列表 POST。连续多页遍历无缺口或重复、两次 POST 前后只读未突变、
 以及技能进度映射与官方页面一致，仍是明确的合并前现场核验门槛。

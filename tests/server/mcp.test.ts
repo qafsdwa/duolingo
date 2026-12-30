@@ -518,7 +518,7 @@ it('discovers only CN reads and rejects extra routing inputs', async () => {
       'duolingo_get_course_level_progress',
     );
     expect(client.getInstructions()).toMatch(
-      /Learned vocabulary.*Pronunciation audio.*export/,
+      /Learned vocabulary.*BLOCKED.*Side effects are unverified.*Pronunciation audio.*export/,
     );
     const description = (suffix: string) =>
       tools.find((t) => t.name === 'duolingo_get_' + suffix)?.description;
