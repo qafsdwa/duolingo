@@ -2,6 +2,7 @@
  * Profile views: user info and settings.
  */
 
+import { projection } from './china-format.js';
 import { chinaUser } from './china.js';
 import { getClient } from '../client/duolingo.js';
 import type { DuolingoUserData } from '../client/types.js';
@@ -62,7 +63,10 @@ export async function userInfoView(opts: { username?: string }): Promise<View> {
 }
 
 export async function settingsView(): Promise<View> {
-  const userData = await getClient().getUserData();
+  const client = getClient();
+  if (client.cn)
+    return projection('Reported settings', await client.cn.settings());
+  const userData = await client.getUserData();
   // is_follower_by / is_following are no longer in the API response;
   // notify_comment and deactivated are still present.
   const settings: Record<string, unknown> = {

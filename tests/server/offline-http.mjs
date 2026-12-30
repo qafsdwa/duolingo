@@ -1,6 +1,7 @@
 // Node --import preload for the built CLI only. Exercise Axios' real Node
 // adapter down to the transport boundary, with no sockets or DNS.
 import https from 'node:https';
+import { gzipSync } from 'node:zlib';
 import net from 'node:net';
 import { Readable, Writable } from 'node:stream';
 
@@ -22,7 +23,57 @@ const now = Math.floor(Date.now() / 1000);
 const midnight = now - ((now + 28800) % 86400);
 const skillsMask =
   'currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}';
+const routes = {
+  '/users/42/streak-goal-current': {
+    hasActiveGoal: true,
+    streakGoal: {
+      userId: '42',
+      lastCompleteGoal: 0,
+      nextSelectedGoal: { length: 2, dayInterval: 2, tier: 0 },
+      checkpoints: [],
+    },
+  },
+  '/2023-05-23/shop-items': {
+    shopItems: [
+      {
+        id: 'sample',
+        name: 'Sample',
+        type: 'type',
+        price: 0,
+        currencyType: 'ABC',
+        lastPurchaseDate: 'hidden',
+      },
+      { id: 'second', name: '', type: 'type', price: 1, currencyType: 'ABC' },
+    ],
+  },
+  '/2017-06-30/friends/users/42/following?pageSize=5&viewerId=42': {
+    following: {
+      users: [
+        {
+          userId: 123,
+          username: 'sample',
+          displayName: 'Sample',
+          totalXp: 0,
+          userScore: { unknown: 'hidden' },
+        },
+      ],
+      totalUsers: 2,
+      cursor: 'hidden',
+    },
+  },
+};
 const fixtures = {
+  'animationEnabled,enableMicrophone,enableSoundEffects,enableSpeaker,emailWeeklyProgressReport,emailWeeklyReport':
+    {
+      animationEnabled: false,
+      enableMicrophone: true,
+      enableSoundEffects: false,
+      enableSpeaker: true,
+      emailWeeklyProgressReport: false,
+      emailWeeklyReport: true,
+      email: 'hidden',
+    },
+
   'currentCourse{learningLanguage,fromLanguage,pathSectioned{index,debugName,completedUnits,totalUnits,type,units{unitIndex,teachingObjective}}}':
     {
       currentCourse: {
@@ -68,7 +119,16 @@ const fixtures = {
     currentCourseId: course.id,
     courses: [course, { id: 'course-b', subject: 'math', xp: 120 }],
   },
-  streak: { streak: 0 },
+  'streak,streakData{currentStreak,longestStreak,previousStreak}': {
+    streak: 0,
+    streakData: {
+      currentStreak: {
+        length: 0,
+        startDate: '2026-01-01',
+        endDate: '2026-01-01',
+      },
+    },
+  },
   'xpGoal,xpGains': {
     xpGoal: 20,
     xpGains: [
@@ -102,6 +162,13 @@ https.request = (options, respond) => {
   let data = { ...identity };
   if (SCENARIO?.startsWith('global')) {
     if (hostname !== 'www.duolingo.com' || path !== '/users/fixture') fail();
+  } else if (Object.hasOwn(routes, path)) {
+    if (
+      hostname !== 'www.duolingo.cn' ||
+      headers.Origin !== 'https://www.duolingo.cn'
+    )
+      fail();
+    data = routes[path];
   } else if (path.includes('/xp_summaries')) {
     if (
       hostname !== 'www.duolingo.cn' ||
@@ -157,22 +224,27 @@ https.request = (options, respond) => {
       if (SCENARIO === 'no-id') delete data.id;
       if (SCENARIO === 'no-name') delete data.username;
       if (SCENARIO === 'html') data = '<html></html>';
+      if (SCENARIO === 'no-title') delete course.title;
       if (SCENARIO === 'no-xp') delete course.xp;
       if (SCENARIO === 'no-language') delete course.learningLanguage;
       if (SCENARIO === 'milliseconds') data.xpGains[0].time = Date.now();
       if (SCENARIO === 'bad-hearts') data.health.hearts = '0';
       if (SCENARIO === 'wrong-id') data.id++;
       if (SCENARIO === 'wrong-name') data.username = 'different';
-      if (SCENARIO === 'oversized')
+      if (SCENARIO === 'oversized' || SCENARIO === 'gzip')
         data.padding = 'x'.repeat(
           path.includes('/xp_summaries') ? 65536 : 2097152,
         );
       if (SCENARIO === 'missing') data = identity;
       if (statusCode !== 200) data = { echo: headers.Authorization };
-      const res = Readable.from([Buffer.from(JSON.stringify(data))]);
+      const bytes = Buffer.from(JSON.stringify(data));
+      const res = Readable.from([
+        SCENARIO === 'gzip' ? gzipSync(bytes) : bytes,
+      ]);
       Object.assign(res, {
         statusCode,
         headers: {
+          ...(SCENARIO === 'gzip' ? { 'content-encoding': 'gzip' } : {}),
           location: 'https://redirect.invalid/',
           'retry-after': SCENARIO === 'global-long-wait' ? '60' : '0',
         },

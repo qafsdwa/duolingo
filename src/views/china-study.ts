@@ -1,7 +1,8 @@
 import { getClient } from '../client/duolingo.js';
 import { DuolingoClientError } from '../client/errors.js';
 import type { PathQuery } from '../client/china-study.js';
-import { nonEmpty, plainText, type View } from './view.js';
+import { literal as plainText } from './china-format.js';
+import { nonEmpty, type View } from './view.js';
 
 function profile() {
   const cn = getClient().cn;
@@ -51,7 +52,7 @@ export async function coursePathView(query: PathQuery): Promise<View> {
               `Offset ${data.offset}, next offset ${data.next_offset ?? 'none'}`,
               ...data.units.map(
                 (u) =>
-                  `- Unit ${u.unitIndex} — ${nonEmpty(plainText(u.teachingObjective)?.trim()) ?? 'unknown objective'}`,
+                  `- Unit ${u.unitIndex} — ${nonEmpty(plainText(u.teachingObjective ?? '').trim()) ?? 'unknown objective'}`,
               ),
             ]
           : []),

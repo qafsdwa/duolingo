@@ -86,6 +86,10 @@ export function toRequestError(err: unknown): DuolingoClientError {
   if (axios.isAxiosError<unknown>(err) && hasBlockScript(err.response?.data)) {
     return new DuolingoCaptchaError();
   }
+  return httpError(status);
+}
+
+export function httpError(status: number): DuolingoClientError {
   if (status >= 300 && status < 400) {
     return new DuolingoClientError('Duolingo redirect refused.');
   }

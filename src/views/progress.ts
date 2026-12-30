@@ -2,6 +2,8 @@
  * Progress views: streak, daily XP, streak goal and activity calendar.
  */
 
+import type { Page } from '../client/china-pagination.js';
+import { projection } from './china-format.js';
 import { chinaCalendar, chinaDailyXp, chinaStreak } from './china.js';
 import { getClient } from '../client/duolingo.js';
 import type { View } from './view.js';
@@ -62,9 +64,12 @@ export async function streakInfoView(opts: {
   };
 }
 
-export async function dailyXpProgressView(): Promise<View> {
+export async function dailyXpProgressView({
+  username,
+  ...page
+}: Page & { username?: string } = {}): Promise<View> {
   const client = getClient();
-  if (client.cn) return chinaDailyXp(client.cn);
+  if (client.cn) return chinaDailyXp(client.cn, page, username);
   const userData = await client.getUserData();
   const dailyData = await client.getUserDataById(userData.id, [
     'xpGoal',
@@ -103,10 +108,13 @@ export async function dailyXpProgressView(): Promise<View> {
   };
 }
 
-export async function calendarView(opts: { username?: string }): Promise<View> {
+export async function calendarView({
+  username,
+  ...page
+}: Page & { username?: string }): Promise<View> {
   const client = getClient();
-  if (client.cn) return chinaCalendar(client.cn, opts.username);
-  const userData = await client.getUserData(opts.username);
+  if (client.cn) return chinaCalendar(client.cn, username, page);
+  const userData = await client.getUserData(username);
   const calendar = userData.calendar ?? [];
 
   // Sort newest first
@@ -133,7 +141,10 @@ export async function calendarView(opts: { username?: string }): Promise<View> {
 }
 
 export async function streakGoalView(): Promise<View> {
-  const data = await getClient().getStreakGoalCurrent();
+  const client = getClient();
+  if (client.cn)
+    return projection('Reported streak goal', await client.cn.streakGoal());
+  const data = await client.getStreakGoalCurrent();
 
   return {
     data,

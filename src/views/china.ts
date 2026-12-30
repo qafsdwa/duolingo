@@ -1,7 +1,21 @@
-import { chinaLanguageCode, type ChinaProfile } from '../client/china.js';
+import type { ChinaProfile } from '../client/china.js';
 import { DuolingoClientError } from '../client/errors.js';
-import { bullet, plainText, type View } from './view.js';
+import { literal as plainText, projection } from './china-format.js';
+import { target, languageCourses } from '../client/china-projections.js';
+import {
+  pageInfo,
+  pageSchema,
+  validate,
+  type Page,
+} from '../client/china-pagination.js';
+import { bullet as originalBullet, type View } from './view.js';
 
+function bullet(key: string, value: unknown) {
+  return originalBullet(
+    key,
+    typeof value === 'string' ? plainText(value) : value,
+  );
+}
 export async function chinaUser(
   cn: ChinaProfile,
   username?: string,
@@ -22,13 +36,9 @@ export async function chinaUser(
 
 type Course = Awaited<ReturnType<ChinaProfile['courses']>>['courses'][number];
 
-function target(c: Course) {
-  return c.learningLanguage ?? (c.subject === 'language' ? c.topic : undefined);
-}
-
-function label(c: Course) {
+function label(c: Course, fallback = c.id) {
   return plainText(
-    `${c.title ?? c.id} (${c.fromLanguage ?? 'unknown'} → ${target(c) ?? 'unknown'}, ${c.id})`,
+    `${c.title ?? fallback} (${c.fromLanguage ?? 'unknown'} → ${target(c) ?? 'unknown'}, ${c.id})`,
   );
 }
 
@@ -38,46 +48,31 @@ export async function chinaCourses(
 ): Promise<View> {
   const data = await cn.courses(username);
   return {
-    data,
+    data: {
+      currentCourseId: data.currentCourseId ?? null,
+      courses: data.courses.map((c) => ({
+        ...c,
+        title: c.title ?? null,
+        xp: c.xp ?? null,
+      })),
+    },
     markdown: () =>
       [
         '# Courses',
         ...bullet('Current Course', data.currentCourseId),
         ...data.courses.map((c) => {
-          const xp = c.xp === undefined ? '' : ` — ${c.xp} XP`;
+          const xp = c.xp == null ? '' : ` — ${c.xp} XP`;
           return `- ${label(c)}${xp}`;
         }),
       ].join('\n'),
   };
 }
 
-function checkLanguage(code: string) {
-  if (!chinaLanguageCode.safeParse(code).success)
-    throw new DuolingoClientError(
-      'Unsupported CN language code.',
-      'INVALID_FIELDS',
-    );
-}
-
-async function languageCourses(cn: ChinaProfile, username?: string) {
-  const { courses } = await cn.courses(username);
-  return courses
-    .filter((c) => c.subject === undefined || c.subject === 'language')
-    .map((c) => {
-      const abbreviation = target(c);
-      if (!abbreviation) {
-        throw new DuolingoClientError('Missing CN course language.');
-      }
-      checkLanguage(abbreviation);
-      return { course: c, abbreviation };
-    });
-}
-
 export async function chinaLanguages(
   cn: ChinaProfile,
   username?: string,
 ): Promise<View> {
-  const courses = await languageCourses(cn, username);
+  const courses = languageCourses(await cn.courses(username));
   const data = courses.map(({ course, abbreviation }) => ({
     name: course.title ?? abbreviation,
     abbreviation,
@@ -87,7 +82,9 @@ export async function chinaLanguages(
     markdown: () =>
       [
         '# Learning Languages',
-        ...courses.map(({ course }) => `- ${label(course)}`),
+        ...courses.map(
+          ({ course, abbreviation }) => `- ${label(course, abbreviation)}`,
+        ),
       ].join('\n'),
   };
 }
@@ -95,20 +92,10 @@ export async function chinaLanguages(
 export async function chinaProgress(
   cn: ChinaProfile,
   language: string,
+  page?: Page,
 ): Promise<View> {
-  checkLanguage(language);
-  const courses = await languageCourses(cn);
-  const data = courses
-    .filter(({ abbreviation }) => abbreviation === language)
-    .map(({ course }) => {
-      if (course.xp === undefined) {
-        throw new DuolingoClientError('Missing CN course XP.');
-      }
-      return { ...course, xp: course.xp };
-    });
-  if (!data.length) {
-    throw new DuolingoClientError('No matching CN language course.');
-  }
+  const data = await cn.languageProgress(language, page);
+  if (!Array.isArray(data)) return projection('Course XP', data);
   return {
     data,
     markdown: () => data.map((c) => `- ${label(c)}: ${c.xp} XP`).join('\n'),
@@ -119,33 +106,51 @@ export async function chinaStreak(
   cn: ChinaProfile,
   username?: string,
 ): Promise<View> {
-  const { streak } = await cn.streak(username);
+  const { streak, streakData } = await cn.streak(username);
   return {
-    data: { site_streak: streak },
-    markdown: () => `Current streak: ${streak} days`,
+    data: { site_streak: streak, streakData },
+    markdown: () =>
+      [
+        `Current streak: ${streak} days`,
+        projection('Reported streak records (missing values unknown)', {
+          streakData,
+        }).markdown(),
+      ].join('\n'),
   };
 }
 
 // CN calendar days start at UTC+08:00. xpGains.time is in Unix seconds.
-export async function chinaDailyXp(cn: ChinaProfile): Promise<View> {
-  const { xpGoal, xpGains } = await cn.dailyXp();
+export async function chinaDailyXp(
+  cn: ChinaProfile,
+  page: Page,
+  username?: string,
+): Promise<View> {
+  const query = validate(pageSchema, page);
+  const { xpGoal, xpGains } = await cn.dailyXp(username);
   const now = Math.floor(Date.now() / 1000);
   const midnight = now - ((now + 8 * 3600) % 86400);
   const gains = xpGains.filter((g) => g.time >= midnight && g.time <= now);
+  const info = pageInfo(gains.length, query);
+  const rows = gains.slice(info.offset, info.offset + info.limit);
   const xp = gains.reduce((sum, g) => addXp(sum, g.xp), 0);
   const coverage =
-    'Returned xpGains sample only, UTC+08:00. Repeated rows counted. Actual total unknown.';
+    'Returned xpGains sample only, UTC+08:00. Repeated rows counted. Actual total unknown. Sum covers all observed gains today. Details are a local page in returned order.';
   return {
     data: {
       xp_goal: xpGoal,
       xp_today: null,
       observed_xp_today: xp,
-      gains_today: gains,
+      ...info,
+      gains_today: rows,
       coverage,
       as_of_unix_seconds: now,
     },
     markdown: () =>
-      `Observed XP: ${xp} today through Unix second ${now}. Goal: ${xpGoal}. ${coverage}`,
+      [
+        `Observed XP: ${xp} today through Unix second ${now}. Goal: ${xpGoal}. ${coverage}`,
+        `${info.total} gains, offset ${info.offset}, next offset ${info.next_offset ?? 'end of results'}`,
+        ...rows.map((g) => `- ${g.time} (Unix seconds) — ${g.xp} XP`),
+      ].join('\n'),
   };
 }
 
@@ -161,20 +166,11 @@ export async function chinaSkills(
   cn: ChinaProfile,
   username?: string,
   learnedLanguage?: string,
+  page?: Page,
 ): Promise<View> {
-  if (learnedLanguage !== undefined) checkLanguage(learnedLanguage);
-  const course = await cn.currentCourseSkills(username);
   const learned = learnedLanguage !== undefined;
-  if (learned && learnedLanguage !== course.learningLanguage) {
-    throw new DuolingoClientError(
-      'CN supports only the current course language. Check the current course and language code.',
-    );
-  }
-  const skills = learned
-    ? course.skills.map((group) =>
-        group.filter((s) => s.finishedLevels !== null && s.finishedLevels > 0),
-      )
-    : course.skills;
+  const course = await cn.skillsPage(page, username, learnedLanguage);
+  const { skills } = course;
   const scope = learned
     ? 'Current course · reported finishedLevels > 0'
     : 'Current course · reported skill progress';
@@ -183,6 +179,8 @@ export async function chinaSkills(
     markdown: () =>
       [
         `# ${scope} (${plainText(course.fromLanguage)} → ${plainText(course.learningLanguage)})`,
+        course.coverage,
+        `Offset ${course.offset}, next offset ${course.next_offset ?? 'none'}`,
         ...(skills.some((group) => group.length)
           ? []
           : [
@@ -208,8 +206,10 @@ function addXp(sum: number, xp: number) {
 
 export async function chinaCalendar(
   cn: ChinaProfile,
-  username?: string,
+  username: string | undefined,
+  page: Page,
 ): Promise<View> {
+  const query = validate(pageSchema, page);
   const { xpGains } = await cn.dailyXp(username);
   const now = Math.floor(Date.now() / 1000);
   const buckets = new Map<
@@ -226,22 +226,26 @@ export async function chinaCalendar(
     day.gains++;
     buckets.set(date, day);
   }
-  const days = [...buckets.values()].sort((a, b) =>
+  const allDays = [...buckets.values()].sort((a, b) =>
     b.date.localeCompare(a.date),
   );
+  const info = pageInfo(allDays.length, query);
+  const days = allDays.slice(info.offset, info.offset + info.limit);
   const coverage =
-    'Returned xpGains sample only, UTC+08:00. Missing days unknown. Repeated rows counted. No legacy calendar or course attribution.';
+    'Returned xpGains sample only, UTC+08:00. Newest days first, local page. Missing days unknown. Repeated rows counted. No legacy calendar or course attribution.';
   return {
     data: {
       coverage,
       as_of_unix_seconds: now,
-      first_observed_date: days.at(-1)?.date ?? null,
-      last_observed_date: days[0]?.date ?? null,
+      ...info,
+      first_observed_date: allDays.at(-1)?.date ?? null,
+      last_observed_date: allDays[0]?.date ?? null,
       days,
     },
     markdown: () =>
       [
         coverage,
+        `${info.total} observed days, offset ${info.offset}, next offset ${info.next_offset ?? 'end of results'}`,
         ...(days.length
           ? []
           : ['No observed XP gains in this sample. Activity is unknown.']),

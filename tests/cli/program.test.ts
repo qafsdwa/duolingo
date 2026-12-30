@@ -413,7 +413,7 @@ it('keeps current-course-skills CN only', async () => {
 it('renders CN current course skills from reported groups', async () => {
   mockClient({
     cn: {
-      currentCourseSkills: vi.fn().mockResolvedValue({
+      skillsPage: vi.fn().mockResolvedValue({
         learningLanguage: 'en',
         fromLanguage: 'zh',
         skills: [],
@@ -464,4 +464,29 @@ it('passes exact CN dates and section selectors to the SDK', async () => {
   });
   expect(await run('xp-summaries', '2026-01-01')).toBe(0);
   expect(xpSummaries).toHaveBeenCalledWith('2026-01-01');
+});
+
+it('rejects shop pagination outside CN', async () => {
+  expect(await run('shop', '--limit', '3')).toBe(1);
+  expect(stderr).toContain('require CN');
+});
+it('blocks unsupported CN topic filters locally', async () => {
+  const topics = vi.fn();
+  mockClient({ cn: { topics } });
+  for (const filter of ['golden', 'reviewable'])
+    expect(await run('topics', 'en', '--filter', filter)).toBe(1);
+  expect(topics).not.toHaveBeenCalled();
+});
+it('redacts unexpected CN exceptions without changing Global diagnostics', async () => {
+  vi.stubEnv('DUOLINGO_REGION', 'cn');
+  try {
+    mockClient({
+      cn: { friends: vi.fn().mockRejectedValue(new Error('hidden')) },
+    });
+    expect(await run('friends')).toBe(1);
+    expect(stderr).toContain('Unexpected CN error');
+    expect(stderr).not.toContain('hidden');
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

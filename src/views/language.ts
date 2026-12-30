@@ -3,6 +3,8 @@
  * and audio URLs.
  */
 
+import type { Page } from '../client/china-pagination.js';
+import { paging, projection } from './china-format.js';
 import { DuolingoClientError } from '../client/errors.js';
 import { chinaSkills, chinaProgress } from './china.js';
 import { getClient, type DuolingoClient } from '../client/duolingo.js';
@@ -22,7 +24,13 @@ export async function languageDetailsView(opts: {
   username?: string;
 }): Promise<View> {
   const { language_name } = opts;
-  const userData = await getClient().getUserData(opts.username);
+  const client = getClient();
+  if (client.cn)
+    return projection(
+      'Language enrollments',
+      await client.cn.languageDetails(language_name, opts.username),
+    );
+  const userData = await client.getUserData(opts.username);
 
   // The API omits `languages` while the current course is not a
   // language course (e.g. Math, Music, Chess).
@@ -65,12 +73,14 @@ export async function languageDetailsView(opts: {
   };
 }
 
-export async function languageProgressView(opts: {
-  language_abbr: string;
-}): Promise<View> {
+export async function languageProgressView(
+  opts: Page & {
+    language_abbr: string;
+  },
+): Promise<View> {
   const { language_abbr } = opts;
   const client = getClient();
-  if (client.cn) return chinaProgress(client.cn, language_abbr);
+  if (client.cn) return chinaProgress(client.cn, language_abbr, paging(opts));
   const langData = languageData(await client.getUserData(), language_abbr);
   if (!langData) {
     return missingLanguage(
@@ -127,7 +137,7 @@ export async function languageProgressView(opts: {
 // Topics, words and skills
 // ---------------------------------------------------------------------------
 
-export interface LanguageQuery {
+export interface LanguageQuery extends Page {
   language_abbr: string;
   username?: string;
 }
@@ -207,6 +217,19 @@ const TOPIC_SELECTIONS: Record<
 export async function topicsView(
   opts: LanguageQuery & { filter?: TopicFilter },
 ): Promise<View> {
+  const { cn } = getClient();
+  if (cn) {
+    const { filter, ...query } = opts;
+    if (filter === 'golden' || filter === 'reviewable')
+      throw new DuolingoClientError(
+        'Unsupported CN topic filter.',
+        'UNSUPPORTED_FILTER',
+      );
+    return projection(
+      'Reported skill topics',
+      await cn.topics({ ...query, filter }),
+    );
+  }
   const { title, matches } = TOPIC_SELECTIONS[opts.filter ?? 'known'];
   const langData = await loadLanguage(opts);
   if (isView(langData)) return langData;
@@ -250,17 +273,20 @@ export async function knownWordsView(opts: LanguageQuery): Promise<View> {
   };
 }
 
-export async function currentCourseSkillsView(opts: {
-  username?: string;
-}): Promise<View> {
+export async function currentCourseSkillsView(
+  opts: Page & {
+    username?: string;
+  },
+): Promise<View> {
   const { cn } = getClient();
   if (!cn) throw new DuolingoClientError('Current course skills require CN.');
-  return chinaSkills(cn, opts.username);
+  return chinaSkills(cn, opts.username, undefined, paging(opts));
 }
 
 export async function learnedSkillsView(opts: LanguageQuery): Promise<View> {
   const { cn } = getClient();
-  if (cn) return chinaSkills(cn, opts.username, opts.language_abbr);
+  if (cn)
+    return chinaSkills(cn, opts.username, opts.language_abbr, paging(opts));
   const langData = await loadLanguage(opts);
   if (isView(langData)) return langData;
 

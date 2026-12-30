@@ -159,9 +159,10 @@ it('rejects another owner anywhere, challenges and echoed errors without data', 
   for (const [body, code] of [
     [{ summaries: [row, { ...row, date: now, userId: 71 }] }, 'IDENTITY'],
     [{ blockScript: 'private' }, 'CHALLENGE'],
-    [{ error: 'private', summaries: [row] }, 'CHALLENGE'],
+    [{ error: 'private', summaries: [row] }, 'API_ERROR'],
     ['private', 'INVALID_BODY'],
   ] as const) {
+    resetClient();
     data = body;
     const result = await callResult(createServer(), xp, { start_date: start });
     expect(result).toMatchObject({

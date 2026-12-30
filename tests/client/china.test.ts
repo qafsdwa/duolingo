@@ -297,7 +297,7 @@ it('rejects challenge and error envelopes even with matching fields', async () =
   for (const key of ['error', 'errors']) {
     payload = { ...identity, gems: 1, lingots: 2, [key]: 'private' };
     expect(await query('currencies')).toBe(
-      'Error: CN returned an error or challenge.',
+      'Error: CN returned an error response.',
     );
   }
 });
@@ -323,7 +323,7 @@ it.each(['markdown', 'json'])(
       ['private', 'INVALID_BODY'],
       [identity, 'INVALID_FIELDS'],
       [null, 'IDENTITY'],
-      [{ ...identity, error: 'private' }, 'CHALLENGE'],
+      [{ ...identity, error: 'private' }, 'API_ERROR'],
       [new Error('private'), 'TRANSPORT'],
       ...[401, 429, 503].map(
         (status) =>
@@ -340,6 +340,7 @@ it.each(['markdown', 'json'])(
           ] as const,
       ),
     ] as const) {
+      resetClient();
       payload = data;
       const before = requests;
       const r = await callResult(
@@ -555,6 +556,7 @@ it.each([200, 302, 401, 403, 429, 503])(
       { ...identity, blockScript: 'private' },
       { id: 99, blockScript: null },
     ]) {
+      resetClient();
       payload =
         status === 200
           ? data
@@ -572,7 +574,7 @@ it.each([200, 302, 401, 403, 429, 503])(
         name: 'DuolingoCaptchaError',
         code: 'CHALLENGE',
       });
-      expect(requests - before).toBe(2);
+      expect(requests - before).toBe(1);
     }
   },
 );
@@ -614,7 +616,7 @@ it.each([
   ).toBe(true);
   expect(requests).toBe(1);
 });
-it('keeps course values intact in JSON but removes controls from text', async () => {
+it('rejects terminal controls in JSON as well as Markdown', async () => {
   const value = '课程🎵\x1b[31m\x85A';
   payload = {
     ...identity,
@@ -624,12 +626,10 @@ it('keeps course values intact in JSON but removes controls from text', async ()
     courses: [course],
   };
   for (const tool of ['user_info', 'courses']) {
-    const md = await query(tool);
-    expect(md).toContain('课程🎵 [31m A');
-    expect(md.replaceAll('\n', '')).not.toMatch(/\p{Cc}/u);
-    expect(
-      JSON.parse(await query(tool, { response_format: 'json' }))
-        .currentCourseId,
-    ).toBe(value);
+    for (const response_format of ['markdown', 'json']) {
+      const result = await query(tool, { response_format });
+      expect(result).toContain('Missing or invalid');
+      expect(result).not.toContain(value);
+    }
   }
 });

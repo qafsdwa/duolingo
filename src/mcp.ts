@@ -38,6 +38,7 @@ export function createServer(): McpServer {
     {
       instructions: cn
         ? 'Read-only Duolingo CN learning data for the authenticated account only. ' +
+          'Vocabulary, recent words, pronunciation audio, voices, leaderboards, course switching and direct export are unavailable. Topic completion does not establish review history or mastery. ' +
           THIRD_PARTY_TEXT_NOTICE
         : 'This server provides access to Duolingo learning data via the unofficial ' +
           'Duolingo API. You can query user profiles, streak information, language ' +

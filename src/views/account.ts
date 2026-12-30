@@ -2,6 +2,8 @@
  * Account views: languages, courses, shop, health and currencies.
  */
 
+import type { Page } from '../client/china-pagination.js';
+import { paging, projection } from './china-format.js';
 import { chinaCourses, chinaHealth, chinaLanguages } from './china.js';
 import { getClient } from '../client/duolingo.js';
 import { plainText, resolveUserId, titleCase, type View } from './view.js';
@@ -98,8 +100,14 @@ export async function switchCourseView(opts: {
   };
 }
 
-export async function shopItemsView(): Promise<View> {
-  const items = await getClient().getShopItems();
+export async function shopItemsView(opts: Page = {}): Promise<View> {
+  const client = getClient();
+  if (client.cn)
+    return projection(
+      'Marketplace catalogue',
+      await client.cn.shopItems(paging(opts)),
+    );
+  const items = await client.getShopItems();
 
   return {
     data: items,

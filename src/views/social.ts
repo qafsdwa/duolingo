@@ -2,11 +2,14 @@
  * Social views: friends and leaderboard.
  */
 
+import { projection } from './china-format.js';
 import { getClient } from '../client/duolingo.js';
 import { plainText, type View } from './view.js';
 
 export async function friendsView(): Promise<View> {
   const client = getClient();
+  if (client.cn)
+    return projection('Following · first page', await client.cn.friends());
   const userData = await client.getUserData();
   // Friends = people the authenticated user is following
   const following = await client.getFollowing(userData.id);

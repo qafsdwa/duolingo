@@ -321,3 +321,36 @@ describe('Package exports: type shapes (compile-time)', () => {
     expect(_dummy).toBeUndefined();
   });
 });
+it('exposes the additional bounded reads only through the CN provider', () => {
+  const token =
+    'fixture.' + Buffer.from('{"sub":42}').toString('base64url') + '.sig';
+  const cn = new DuolingoClient('fixture', token, 'cn').cn!;
+  expect(cn).not.toHaveProperty('courseLevelProgress');
+  for (const name of [
+    'settings',
+    'streakGoal',
+    'friends',
+    'shopItems',
+    'languageDetails',
+    'topics',
+    'skillsPage',
+    'languageProgress',
+  ] as const)
+    expect(cn).toHaveProperty(name, expect.any(Function));
+  expect(new DuolingoClient('fixture', token).cn).toBeUndefined();
+});
+
+it('keeps optional CN course fields assignable to existing consumers', () => {
+  type CN = NonNullable<DuolingoClient['cn']>;
+  const consume = (snapshot: Awaited<ReturnType<CN['courses']>>) => {
+    const id: string | undefined = snapshot.currentCourseId;
+    return snapshot.courses.map((row) => {
+      const title: string | undefined = row.title;
+      const xp: number | undefined = row.xp;
+      return { id, title, xp };
+    });
+  };
+  expect(consume({ courses: [{ id: 'a', xp: 0 }] })).toEqual([
+    { id: undefined, title: undefined, xp: 0 },
+  ]);
+});

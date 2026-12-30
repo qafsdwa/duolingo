@@ -47,10 +47,13 @@ export function retryDelayMs(err: unknown, delayMs: number): number {
 }
 
 /** The wait a `Retry-After` header asks for, in seconds or as a date. */
-function retryAfterMs(err: unknown): number | undefined {
+export function retryAfterMs(err: unknown): number | undefined {
   if (!axios.isAxiosError(err)) return undefined;
   const headers = err.response?.headers as Record<string, unknown> | undefined;
-  const value = headers?.['retry-after'];
+  return parseRetryAfter(headers?.['retry-after']);
+}
+
+export function parseRetryAfter(value: unknown): number | undefined {
   if (typeof value !== 'string' || value.trim() === '') return undefined;
 
   if (/^\d+$/.test(value.trim())) return Number(value) * 1000;

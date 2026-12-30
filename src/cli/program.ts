@@ -9,7 +9,10 @@
  */
 
 import { Command, CommanderError, Option } from 'commander';
-import { DuolingoNotFoundError } from '../client/errors.js';
+import {
+  DuolingoClientError,
+  DuolingoNotFoundError,
+} from '../client/errors.js';
 import { startMcpServer } from '../mcp.js';
 import { handleError } from '../tools/helpers.js';
 import { version } from '../version.js';
@@ -52,6 +55,8 @@ export interface CliOptions {
 }
 
 interface UserOpts {
+  offset?: number;
+  limit?: number;
   username?: string;
 }
 
@@ -76,7 +81,7 @@ export function buildProgram(options: CliOptions = {}): Command {
     .description(
       'Read your Duolingo data: profile, streak, XP, courses, topics, words and more,\n' +
         'and switch your active course.\n' +
-        'DUOLINGO_REGION=cn limits commands to user, courses, languages, progress, streak, xp, health, currencies, calendar, current-course-skills, learned-skills, xp-summaries and course-path.\n' +
+        'DUOLINGO_REGION=cn limits commands to user, courses, languages, progress, streak, xp, health, currencies, calendar, current-course-skills, learned-skills, xp-summaries, course-path, settings, streak-goal, friends, language, topics and shop.\n' +
         'Credentials: DUOLINGO_USERNAME and DUOLINGO_JWT, from the environment or\n' +
         '~/.config/duolingo/config (include DUOLINGO_REGION, KEY=VALUE, mode 0600).',
     )
@@ -87,8 +92,15 @@ export function buildProgram(options: CliOptions = {}): Command {
         .default('json'),
     )
     .exitOverride()
-    .hook('preAction', () => {
+    .hook('preAction', (_, cmd) => {
       loadConfigFile(options.configFile);
+      const { offset, limit } = cmd.opts<UserOpts>();
+      if (
+        (offset !== undefined || limit !== undefined) &&
+        process.env.DUOLINGO_REGION !== 'cn' &&
+        cmd.name() !== 'course-path'
+      )
+        throw new DuolingoClientError('Page options require CN.');
     });
 
   async function show(load: () => Promise<View>): Promise<void> {
@@ -97,6 +109,15 @@ export function buildProgram(options: CliOptions = {}): Command {
     process.stdout.write(`${text}\n`);
   }
 
+  const index = (value: string) => {
+    const parsed = /^(0|[1-9][0-9]*)$/.test(value) ? Number(value) : NaN;
+    return Number.isSafeInteger(parsed) ? parsed : NaN;
+  };
+  const paged = (command: string) =>
+    program
+      .command(command)
+      .option('--offset <position>', 'CN only: local offset', index)
+      .option('--limit <count>', 'CN only: page size 1–20', index);
   const usernameOption = (): Option =>
     new Option(
       '-u, --username <name>',
@@ -125,16 +146,13 @@ export function buildProgram(options: CliOptions = {}): Command {
 
   program
     .command('streak')
-    .description('Current streak, daily goal and longest streak')
+    .description('Streak records (daily goal only on Global)')
     .addOption(usernameOption())
     .action((opts: UserOpts) => show(() => streakInfoView(opts)));
 
-  program
-    .command('xp')
-    .description(
-      'Daily XP (CN shows observed gains only, actual total unknown)',
-    )
-    .action(() => show(dailyXpProgressView));
+  paged('xp')
+    .description('Daily XP (CN pages observed gains, actual total unknown)')
+    .action((opts: UserOpts) => show(() => dailyXpProgressView(opts)));
 
   program
     .command('languages')
@@ -153,7 +171,7 @@ export function buildProgram(options: CliOptions = {}): Command {
   program
     .command('switch-course <abbr>')
     .description(
-      "Make another of your language courses the active one (e.g. 'es'); " +
+      "Global only: Make another of your language courses the active one (e.g. 'es'); " +
         'the Duolingo apps switch too',
     )
     .option('--from <abbr>', "language the course is taught in (e.g. 'en')")
@@ -165,11 +183,12 @@ export function buildProgram(options: CliOptions = {}): Command {
 
   program
     .command('friends')
-    .description('Users the authenticated user follows')
+    .description(
+      'Users the authenticated user follows (CN first page, up to five)',
+    )
     .action(() => show(friendsView));
 
-  program
-    .command('current-course-skills')
+  paged('current-course-skills')
     .description(
       'CN only: grouped skill names and reported counts for the current course',
     )
@@ -179,17 +198,15 @@ export function buildProgram(options: CliOptions = {}): Command {
   program
     .command('xp-summaries <start-date>')
     .description(
-      'CN only: returned XP summaries since YYYY-MM-DD (last 31 UTC dates)',
+      'CN only: returned XP summaries since YYYY-MM-DD (last 31 UTC dates, duration unit unknown)',
     )
     .action((start: string) => show(() => xpSummariesView(start)));
 
-  const index = (value: string) => {
-    const parsed = /^(0|[1-9][0-9]*)$/.test(value) ? Number(value) : NaN;
-    return Number.isSafeInteger(parsed) ? parsed : NaN;
-  };
   program
     .command('course-path')
-    .description('CN only: current sections or a page of reported units')
+    .description(
+      'CN only: current course sections and unit objectives. Active level unavailable',
+    )
     .option('--section-index <index>', 'exact reported section index', index)
     .option('--offset <position>', 'zero-based position within section', index)
     .option('--limit <count>', '1–20 units, default 10', index)
@@ -208,17 +225,16 @@ export function buildProgram(options: CliOptions = {}): Command {
         ),
     );
 
-  program
-    .command('calendar')
+  paged('calendar')
     .description(
-      'Recent activity, newest first (CN: XP sample only, missing days unknown)',
+      'Recent activity, newest first (CN: paged XP sample, missing days unknown)',
     )
     .addOption(usernameOption())
     .action((opts: UserOpts) => show(() => calendarView(opts)));
 
   program
     .command('leaderboard')
-    .description('Friends ranked by XP')
+    .description('Global only: Friends ranked by XP')
     .addOption(
       new Option('--unit <unit>', 'time unit')
         .choices(['week', 'month'])
@@ -228,10 +244,9 @@ export function buildProgram(options: CliOptions = {}): Command {
       show(() => leaderboardView(opts)),
     );
 
-  program
-    .command('shop')
+  paged('shop')
     .description('Shop items and their prices (read-only)')
-    .action(() => show(shopItemsView));
+    .action((opts: UserOpts) => show(() => shopItemsView(opts)));
 
   program
     .command('health')
@@ -245,34 +260,34 @@ export function buildProgram(options: CliOptions = {}): Command {
 
   program
     .command('streak-goal')
-    .description('Current streak goal and upcoming checkpoints')
+    .description('Current streak goal (CN excludes checkpoints)')
     .action(() => show(streakGoalView));
 
   // ── Language ──────────────────────────────────────────────────────────────
 
   program
     .command('language <name>')
-    .description("Level, points and streak of a language (e.g. 'French')")
+    .description(
+      'Language details (CN matches exact enrollment names and reports XP)',
+    )
     .addOption(usernameOption())
     .action((name: string, opts: UserOpts) =>
       show(() => languageDetailsView({ language_name: name, ...opts })),
     );
 
-  program
-    .command('progress <abbr>')
+  paged('progress <abbr>')
     .description("Detailed progress in a language (e.g. 'fr')")
-    .action((abbr: string) =>
-      show(() => languageProgressView({ language_abbr: abbr })),
+    .action((abbr: string, opts: UserOpts) =>
+      show(() => languageProgressView({ language_abbr: abbr, ...opts })),
     );
 
-  program
-    .command('topics <abbr>')
-    .description("Names of the topics in a language (e.g. 'fr')")
+  paged('topics <abbr>')
+    .description('Topic names (CN: finished levels only, no review history)')
     .addOption(usernameOption())
     .addOption(
       new Option(
         '--filter <filter>',
-        'known (learned), unknown (not learned yet), golden (mastered) or reviewable (learned, needs review)',
+        'Global: known, unknown, golden or reviewable. CN: known (>0 finished levels) or unknown (=0) only',
       )
         .choices(TOPIC_FILTERS)
         .default('known'),
@@ -286,7 +301,7 @@ export function buildProgram(options: CliOptions = {}): Command {
     string,
     (opts: LanguageQuery) => Promise<View>,
   ][] = [
-    ['known-words', 'Words learned', knownWordsView],
+    ['known-words', 'Global only: Words learned', knownWordsView],
     [
       'learned-skills',
       'Learned skills (CN: current course, finishedLevels > 0)',
@@ -294,8 +309,10 @@ export function buildProgram(options: CliOptions = {}): Command {
     ],
   ];
   for (const [name, description, view] of languageQueries) {
-    program
-      .command(`${name} <abbr>`)
+    (name === 'learned-skills'
+      ? paged('learned-skills <abbr>')
+      : program.command(`${name} <abbr>`)
+    )
       .description(`${description} in a language (e.g. 'fr')`)
       .addOption(usernameOption())
       .action((abbr: string, opts: UserOpts) =>
@@ -305,14 +322,16 @@ export function buildProgram(options: CliOptions = {}): Command {
 
   program
     .command('voices [abbr]')
-    .description('Text-to-speech voices (default: current language)')
+    .description(
+      'Global only: Text-to-speech voices (default: current language)',
+    )
     .action((abbr?: string) =>
       show(() => languageVoicesView({ language_abbr: abbr })),
     );
 
   program
     .command('audio-url <word> [abbr]')
-    .description('URL of the pronunciation audio of a word')
+    .description('Global only: URL of the pronunciation audio of a word')
     .option('--voice <voice>', "voice to use (e.g. 'mathieu')")
     .option('--no-random', 'use the default voice instead of a random one')
     .action(
@@ -337,7 +356,12 @@ export async function main(
   } catch (err) {
     // Commander already printed help, the version or a usage error.
     if (err instanceof CommanderError) return err.exitCode;
-    process.stderr.write(`[duolingo] ${handleError(err)}\n`);
+    const message =
+      process.env.DUOLINGO_REGION === 'cn' &&
+      !(err instanceof DuolingoClientError)
+        ? 'Error: Unexpected CN error.'
+        : handleError(err);
+    process.stderr.write(`[duolingo] ${message}\n`);
     return 1;
   }
 }

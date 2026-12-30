@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { DuolingoAuthError, DuolingoClientError } from './errors.js';
 
-const count = z.number().int().nonnegative();
+export const count = z.number().int().nonnegative();
 // Prevent terminal sequences and direction-control spoofing in JSON/SDK
 // as well as Markdown. Permit ordinary line breaks only in objectives.
 const hasControls = (value: string) =>
-  /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value);
-const label = z
+  /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u.test(value);
+export const label = z
   .string()
   .max(128)
   .regex(/^\S(?:.*\S)?$/)
@@ -16,14 +16,18 @@ export const chinaLanguageCode = z
   .max(32)
   .regex(/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/);
 
-function invalid(message: string): never {
+export function invalid(message: string): never {
   throw new DuolingoClientError(message, 'INVALID_FIELDS');
 }
 
 export const pathMask =
   'currentCourse{learningLanguage,fromLanguage,pathSectioned{index,debugName,completedUnits,totalUnits,type,units{unitIndex,teachingObjective}}}';
 // Reject oversized arrays before validating each nested object.
-function boundedRows<T extends z.ZodType>(item: T, min: number, max: number) {
+export function boundedRows<T extends z.ZodType>(
+  item: T,
+  min: number,
+  max: number,
+) {
   return z.array(z.unknown()).min(min).max(max).pipe(z.array(item));
 }
 const section = z.object({
@@ -71,7 +75,10 @@ const pathQuery = z.strictObject(pathFields);
 export type PathQuery = z.infer<typeof pathQuery>;
 export function validatePathQuery(input: PathQuery) {
   const parsed = pathQuery.safeParse(input);
-  if (!parsed.success) invalid('Invalid CN path selection.');
+  if (!parsed.success)
+    invalid(
+      'Invalid CN path selection. Use nonnegative indices and offset, limit 1–20.',
+    );
   const { section_index, offset, limit } = parsed.data;
   if (
     section_index === undefined &&

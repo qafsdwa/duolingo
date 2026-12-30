@@ -25,7 +25,7 @@ class OfflineSmoke(unittest.TestCase):
         self.home = Path(home.name).resolve()
         self.start = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
         self.env = dict(
-            START_DATE=self.start,
+            START_DATE=self.start, TZ=os.environ.get("TZ", "UTC"),
             HOME=str(self.home), USERPROFILE=str(self.home), PATH=os.environ["PATH"],
             DUOLINGO_USERNAME="fixture", DUOLINGO_JWT=token("42"), DUOLINGO_REGION="cn",
         )
@@ -58,6 +58,39 @@ class OfflineSmoke(unittest.TestCase):
             self.assertIn("redirect", self.cli(*args, status=1, SCENARIO="redirect"))
             self.assertIn("429", self.cli(*args, status=1, SCENARIO="throttled"))
             self.assertIn("503", self.cli(*args, status=1, count=3, SCENARIO="failure"))
+
+    def test_final_reads(self):
+        for args, expected in [
+            (["topics", "en", "--limit", "1"], "Sample"),
+            (["settings"], '"animationEnabled": false'),
+            (["shop", "--limit", "1"], '"currencyType": "ABC"'),
+            (["streak-goal"], '"lastCompleteGoal": 0'),
+            (["friends"], '"totalXp": 0'),
+            (["language", "English"], '"current": true'),
+            (["progress", "en", "--offset", "0"], '"next_offset": null'),
+        ]:
+            with self.subTest(args=args):
+                output = self.cli(*args, HTTPS_PROXY="http://proxy.invalid/")
+                self.assertIn(expected, output)
+                self.assertNotIn("hidden", output)
+        for command in ["friends", "shop", "streak-goal", "settings"]:
+            self.assertIn("redirect", self.cli(command, status=1, SCENARIO="redirect"))
+        for scenario in ["oversized", "gzip"]:
+            self.assertIn("oversized", self.cli("user", status=1, SCENARIO=scenario))
+
+    def test_review(self):
+        help_text = self.cli("--help", count=0)
+        self.assertIn("Global only", help_text)
+        self.assertNotIn("course-level-progress", help_text)
+        self.assertIn("unknown command", self.cli("course-level-progress", status=1, count=0))
+        title = self.cli("languages", "-f", "markdown", SCENARIO="no-title").splitlines()[1].split()[1]
+        self.assertEqual(title, "en")
+        self.assertIn("course-a", self.cli("language", title, SCENARIO="no-title"))
+        self.assertIn("1–20", self.cli("topics", "en", "--limit", "21", status=1, count=0))
+        self.assertIn("end of results", self.cli("topics", "en", "-f", "markdown"))
+        self.assertEqual(json.loads(self.cli("calendar", "--limit", "1"))["next_offset"], 1)
+        self.assertEqual(json.loads(self.cli("calendar", "--offset", "1"))["days"][0]["xp"], 50)
+        self.assertEqual(json.loads(self.cli("xp", "--limit", "1"))["total"], 1)
 
     def test_cli(self):
         self.assertEqual(json.loads(self.cli("currencies")), {"gems": 0, "lingots": 4})
@@ -118,8 +151,17 @@ class OfflineSmoke(unittest.TestCase):
         for sub in [None, 0, -1, 0.5, "04", "1/2", True, "9007199254740992"]:
             self.assertIn("subject", reject("user", DUOLINGO_JWT=token(sub)))
         self.assertIn("authenticated user", reject("user", "-u", "other"))
-        for args in [("topics", "en"), ("known-words", "en"), ("friends",)]:
+        for args in [("known-words", "en"), ("leaderboard",), ("switch-course", "en"), ("voices",), ("audio-url", "sample")]:
             self.assertIn("unsupported", reject(*args))
+
+        for args in [
+            ("topics", "en", "--filter", "golden"), ("topics", "en", "--filter", "reviewable"),
+            ("friends", "--username", "other"), ("settings", "--url", "x"),
+            ("xp", "--limit", "21"), ("calendar", "--offset", "-1"),
+            ("shop", "--offset", "1e2"), ("progress", "en", "--limit", "0"),
+            ("language", "English", "-u", "other"), ("topics", "en", "-u", "other"),
+        ]:
+            reject(*args)
 
     def test_field_errors(self):
         for args, scenario, expected in [
@@ -161,7 +203,7 @@ class OfflineSmoke(unittest.TestCase):
 
     def run_stdio(self, cn):
         with subprocess.Popen(
-            [*self.command, "mcp"], env=dict(self.env, EXPECT_REQUESTS="14" if cn else "0"),
+            [*self.command, "mcp"], env=dict(self.env, EXPECT_REQUESTS="21" if cn else "0"),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True,
         ) as server:
@@ -200,7 +242,28 @@ class OfflineSmoke(unittest.TestCase):
                     self.assertEqual([t["name"] for t in tools if not t["annotations"]["readOnlyHint"]],
                                      ["duolingo_switch_course"])
                     return
-                self.assertEqual(len(tools), 13)
+                self.assertEqual(len(tools), 19)
+                self.assertNotIn("duolingo_get_course_level_progress", [t["name"] for t in tools])
+                self.assertEqual(call("language_details", language_name="English")["courses"][0]["xp"], 0)
+                self.assertEqual(call("topics", language_abbr="en")["skills"][0][0]["name"], "Sample")
+                self.assertFalse(call("settings")["animationEnabled"])
+                first = call("shop_items", limit=1)
+                self.assertEqual(first["items"][0]["currencyType"], "ABC")
+                self.assertEqual(first["next_offset"], 1)
+                last = call("shop_items", offset=first["next_offset"], limit=1)
+                self.assertEqual(last["items"][0]["id"], "second")
+                self.assertIsNone(last["items"][0]["name"])
+                self.assertIsNone(last["next_offset"])
+                self.assertEqual(call("streak_goal")["lastCompleteGoal"], 0)
+                following = call("friends")
+                self.assertEqual(following["users"], [{"username": "sample", "displayName": "Sample", "totalXp": 0}])
+                self.assertNotIn("hidden", str(following))
+                for name, args in [
+                    ("friends", {"viewerId": 99}), ("settings", {"url": "x"}),
+                    ("topics", {"language_abbr": "en", "filter": "reviewable"}),
+                    ("shop_items", {"limit": 21}),
+                ]:
+                    self.assertTrue(send("tools/call", {"name": "duolingo_get_" + name, "arguments": args}, 4)["isError"])
                 self.assertEqual(call("course_path")["sections"][0]["index"], 7)
                 self.assertIsNone(call("course_path", section_index=7)["units"][0]["teachingObjective"])
                 row = call("xp_summaries", start_date=self.start)["summaries"][0]
