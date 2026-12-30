@@ -513,12 +513,12 @@ it('discovers only CN reads and rejects extra routing inputs', async () => {
   const { client, cleanup } = await createMcpPair();
   try {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(19);
+    expect(tools).toHaveLength(20);
     expect(tools.map((tool) => tool.name)).not.toContain(
       'duolingo_get_course_level_progress',
     );
     expect(client.getInstructions()).toMatch(
-      /recent words.*pronunciation.*export/,
+      /Learned vocabulary.*Pronunciation audio.*export/,
     );
     const description = (suffix: string) =>
       tools.find((t) => t.name === 'duolingo_get_' + suffix)?.description;
@@ -547,6 +547,7 @@ it('discovers only CN reads and rejects extra routing inputs', async () => {
       'course_path',
       'xp_summaries',
       'learned_skills',
+      'known_words',
     ]) {
       expect(tools).toContainEqual(
         expect.objectContaining({

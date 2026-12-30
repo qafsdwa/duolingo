@@ -33,7 +33,7 @@ export default defineConfig(
             'tests/views/*.ts',
           ],
           defaultProject: './tsconfig.lint.json',
-          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 20,
+          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 21,
         },
         tsconfigRootDir: import.meta.dirname,
       },

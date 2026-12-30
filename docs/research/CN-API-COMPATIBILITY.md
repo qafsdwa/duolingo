@@ -1,11 +1,61 @@
 # Duolingo CN 阶段 A · API 兼容性与探测边界
 
+## Experimental vocabulary branch · 2026-12-30
+
+This section describes `cursor/cn-vocab-experimental-e98a`, branched from
+`feat/cn-final-sprint` at `7bff6a0ed99322595c08f58ee7b3a350ca9ef382`. It does
+not change `main` or the live 19-tool `feat/cn-final-sprint` surface.
+Historical conclusions below remain the record of earlier probes.
+
+Authenticated CN verification on `https://www.duolingo.cn` established the
+following contracts. No account identifiers, vocabulary items, progress
+values, tokens or raw payloads are retained here.
+
+| Request | Observed result | Implementation bound |
+| --- | --- | --- |
+| `GET /2017-06-30/words-list/supported-courses` | HTTP 200. `zh-CN` is present in both `wordsListView.supportedCourses.en` and `wordsPracticeSession.supportedCourses.en`. The official CN bundle normalizes `zh` to `zh-CN` before `supportedCourses[learning].includes(from)`. | Catalogue GET is required before any vocabulary POST. Only `zh` is rewritten to `zh-CN` for that check. Request URLs keep the course's own language codes. |
+| `GET /2017-06-30/users/{self}?fields=id,currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}` | HTTP 200 with current-course skills. `finishedLevels` and `finishedLessons` are integer or null. | Existing identity-checked skills read. Null counts are sent as zero in `progressedSkills`; idle skills with both counts missing, null or zero are omitted. |
+| `POST /2017-06-30/users/{self}/courses/{learning}/{from}/learned-lexemes/count` body `{progressedSkills:[{finishedLevels,finishedSessions,skillId:{id}}]}` | HTTP 200 `{lexemeCount}`. Query-style POST. | Allowlisted SDK read `cn.learnedLexemeCount`. Count body has no `lastTotalLexemeCount`. |
+| `POST /2017-06-30/users/{self}/courses/{learning}/{from}/learned-lexemes?sortBy=LEARNED_DATE\|ALPHABETICAL&startIndex=&limit=` body `{lastTotalLexemeCount:0, progressedSkills:[...]}` | HTTP 200 with `learnedLexemes[{text,translations,audioURL,isNew}]` and `pagination{totalLexemes,requestedPageSize,pageSize,previousStartIndex,nextStartIndex}`. | Experimental CN `known_words` / `known-words` returns one server page, default 10, maximum 20. Output keeps `text`, `translations`, `isNew`, requested sort and pagination metadata. `audioURL` is dropped. |
+| `GET /2023-05-23/users/{self}?fields=id,currentCourse{learningLanguage,fromLanguage,pathSectioned{index,units{unitIndex,guidebook{url}}}}` | HTTP 200 with static guidebook URLs. Replacing `iOS` with `web` and fetching without credentials returned HTTP 200 JSON containing `elements` and `resourcesToPrefetch`. | Documented only. This experimental vocabulary branch does not add a guidebook tool, and CN credentials are never forwarded to a CDN. |
+
+`ChinaProfile` still builds every URL internally. The only newly permitted
+POSTs are the bounded `learned-lexemes` page and `learned-lexemes/count`
+queries, with strict path, query and body checks. Practice, session,
+course-switch and other POSTs remain unavailable. Unsupported language pairs
+fail after the catalogue check and before any vocabulary POST. The experimental
+CN MCP surface is the previous 19 read-only tools plus
+`duolingo_get_known_words`. Global retains 21 tools.
+
+### Evidenced versus still-open live gates
+
+Already evidenced, and not expanded by this branch:
+
+- The official `duolingo.cn` web bundle uses `learned-lexemes` and
+  `learned-lexemes/count` as read-only vocabulary queries.
+- A 2026-12-30 authenticated live check returned HTTP 200 for the catalogue
+  GET, the current-course skills GET, one `learned-lexemes/count` POST, and
+  one single-page `learned-lexemes` POST. Response field types matched the
+  contracts in the table above. No personal values are retained here.
+
+Still an explicit pre-merge live verification gate. These items are **not**
+closed by the single-page check or by the offline tests:
+
+- Independent live verification of continuous multi-page traversal, confirming
+  that successive `startIndex` values advance without gaps or duplicates.
+- A before/after read-only non-mutation check across the two vocabulary POSTs.
+- A live skill-progress mapping check that the `progressedSkills` payload
+  matches the current-course skill counts actually used by the official page.
+
+Until those gates are independently verified, this remains an experimental
+branch. Do not treat the live 19-tool `feat/cn-final-sprint` or `main`
+surfaces as updated.
+
 2026-12-30 · `feat/cn-full-api` · 本地报告检查点 · 无真实请求
 
 **建议先做两件事。** 复用已验证的课程快照，按课程 ID 展示同一目标语的不同来源、XP 和当前状态。由 Dot 优先确认是否已有当前课程技能的 CN 结构证据。它同时决定 topics、learned-skills、进度计数和词汇查询的可行性。历史 XP 先评估已有响应覆盖的日期范围。此轮无需增加 POST、切课或重复测七个基础工具。
 
 ## Final Sprint 候选 · 2026-12-30
-
 
 以下状态优先于后文的历史结论。参见[实测结构](CN-WEB-API-EVIDENCE-20261230.md)与[既有 13 项验收](CN-STUDY-HISTORY-FINAL-SUMMARY.md)。据 Dot 反馈，隔离只读 MCP 实测通过 19/20。商店修正空名称处理后通过，其他标签校验不变。CN 保留原有 13 项和新增 6 项，共 16 个原名和 3 个专用工具。Global 保留 21 项。本次打包仅用合成数据验证。
 
@@ -30,7 +80,7 @@
 | 15 | `language_details` | 新增部分，精确名称匹配本人课程，保留多来源与 ID，当前 ID 不一致时未知 |
 | 16 | `language_progress` | 部分，同目标语分课程 XP，可选分页，无等级、流利度或掌握度 |
 | 17 | `topics` | 新增部分，当前技能标题与进度，保留分组与顺序。known 为完成等级正数，unknown 为零，两者均排除空值，拒绝 golden/reviewable |
-| 18 | `known_words` | 禁用，支持目录按目标查来源，中文→英语未列入，未调用 learned-lexemes、计数或练习 POST |
+| 18 | `known_words` | 实验分支启用：目录将 `zh` 规范为 `zh-CN` 后，当前课程可分页读取 learned-lexemes；直播 19 工具面仍禁用 |
 | 19 | `learned_skills` | 部分，当前课程正数完成等级，按原组分页 |
 | 20 | `language_voices` | 禁用，无独立只读声线目录，不创建会话 |
 | 21 | `audio_url` | 禁用，无独立 URL 契约，不拼接 CDN 地址 |
@@ -192,7 +242,7 @@ A separate coordinator used the authorized account in its owner-only local crede
 |---|---|---|
 | `/2023-05-23/users/{id}?fields=id,username,currentCourse` | stalled, terminated | No verified response; no claims about path/Section/Unit. |
 | `/2017-06-30/users/{id}?fields=id,username,currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}` | 200; identity matched | `currentCourse` has language strings; `skills` nonempty nested arrays, each sampled object `id,name` strings, `finishedLevels,finishedLessons,levels` integers. Only current course confirmed. No linked lexeme text or entire path asserted. |
-| `/2023-05-23/users/{id}?fields=id,username,xpGoal,xpGains,streak,streakData{currentStreak,previousStreak,longestStreak,updatedTimestamp},timezoneOffset` | 200; identity matched | `xpGoal,streak` integers, nonempty `xpGains` sample `{time:int,xp:int,skillId:null|string}`; `timezoneOffset` string; streak subobjects present but their member fields were not retained, `updatedTimestamp:int`. No coverage/retention guarantee; do not imply missing historical days had zero XP. |
+| `/2023-05-23/users/{id}?fields=id,username,xpGoal,xpGains,streak,streakData{currentStreak,previousStreak,longestStreak,updatedTimestamp},timezoneOffset` | 200; identity matched | `xpGoal,streak` integers, nonempty `xpGains` sample `{time:int,xp:int,skillId:null|string}`;`timezoneOffset` string; streak subobjects present but their member fields were not retained, `updatedTimestamp:int`. No coverage/retention guarantee; do not imply missing historical days had zero XP. |
 | `/2023-05-23/users/{id}?fields=id,username,gems,lingots` | 200; identity matched | Both currency counters are integers. Read only. |
 | `/2023-05-23/shop-items` | 200 | `shopItems` array sample `id,type` strings, price integer in some records, optional name; other catalogue fields not validated. No purchase, balances or availability inference. |
 | `/2023-05-23/users/{id}?fields=id,username,currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}` | 200 headers, body deadline | No verified JSON; do not equate status with support. |

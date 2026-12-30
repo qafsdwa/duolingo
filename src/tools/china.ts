@@ -4,6 +4,7 @@ import { friendsView } from '../views/social.js';
 import { coursePathView, xpSummariesView } from '../views/china-study.js';
 import { pathFields, startDateSchema } from '../client/china-study.js';
 import { chinaCaller, chinaLanguageCode } from '../client/china.js';
+import { vocabPageFields } from '../client/china-vocab.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { getClient } from '../client/duolingo.js';
@@ -22,6 +23,7 @@ import {
   learnedSkillsView,
   languageProgressView,
 } from '../views/language.js';
+import { chinaKnownWords } from '../views/china.js';
 import { settingsView, userInfoView } from '../views/profile.js';
 import {
   calendarView,
@@ -192,6 +194,24 @@ export function registerChinaTools(server: McpServer): void {
     },
     ({ response_format, ...query }, { signal }) =>
       reply(() => topicsView(query), response_format, signal),
+  );
+  server.registerTool(
+    'duolingo_get_known_words',
+    {
+      title: 'CN learned vocabulary',
+      description:
+        'Page learned lexemes for your current CN course after the words-list catalogue check. Preserves text, translations, isNew and LEARNED_DATE or ALPHABETICAL order. No audio, mastery or complete-history claim.',
+      inputSchema: input({
+        username: usernameField,
+        language_abbr: chinaLanguageCode,
+        ...vocabPageFields,
+        ...pageFields,
+        response_format: ResponseFormatSchema,
+      }),
+      annotations: READ_ONLY,
+    },
+    ({ response_format, ...query }, { signal }) =>
+      reply(() => chinaKnownWords(query), response_format, signal),
   );
   server.registerTool(
     'duolingo_get_current_course_skills',

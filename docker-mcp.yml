@@ -7,9 +7,10 @@ title: duolingo (unofficial)
 description: Unofficial MCP server for Duolingo profile, streak, courses, XP progress, friends, shop and more via the non-public Duolingo API
 # Use cn only with an image built from this fork and matching CN credentials.
 # Supply both credentials with the region. Avoid partial file overrides.
-# The CN candidate has 19 read-only tools for self and catalogue, including
-# first-page following, unit objectives and paged calendar and XP gains.
-# No words, leaderboard, TTS, review history, direct export, purchases or course switch.
+# The live CN candidate has 19 read-only tools. This experimental branch adds
+# bounded known words as a 20th CN read, plus first-page following, unit
+# objectives and paged calendar and XP gains.
+# No leaderboard, TTS, review history, direct export, purchases or course switch.
 env:
   - name: DUOLINGO_REGION
     value: global

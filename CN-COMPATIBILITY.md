@@ -22,7 +22,7 @@ Restart the server after changing settings.
 | Selection | Destination | Behavior |
 | --- | --- | --- |
 | Unset (environment only, no file) or `global` | `https://www.duolingo.com` | International client and 21 MCP tools, including the existing course switch |
-| `cn` | `https://www.duolingo.cn` | 19 read-only tools for self and catalogue, no international fallback |
+| `cn` | `https://www.duolingo.cn` | Experimental branch: 20 read-only tools for self and catalogue, including bounded known words. Live `feat/cn-final-sprint` remains 19 tools. No international fallback |
 | Any other value, including empty | None | Configuration error |
 
 After a local build, use `node dist/cli.js user` to read the profile and
@@ -30,7 +30,8 @@ After a local build, use `node dist/cli.js user` to read the profile and
 CN settings. Published upstream binaries and images have no such guarantee.
 The SDK constructor accepts `new DuolingoClient(username, jwt, 'cn')`.
 Use its `cn` property for `user()`, `courses()`, `streak()`, `dailyXp()`,
-`currentCourseSkills()`, `currencies()` and `health()`. These return validated profile fields. CLI and MCP views also
+`currentCourseSkills()`, `currencies()`, `health()`, `learnedLexemes()`
+and `learnedLexemeCount()`. These return validated profile fields. CLI and MCP views also
 filter courses and summarize daily gains. International SDK methods that need
 HTTP reject in CN. The SDK singleton reads the environment only.
 
@@ -139,7 +140,27 @@ Daily XP counts only supplied gains. It assumes
 a China calendar day and cannot establish whether the server supplied a full
 day of activity. A gain does not establish that a lesson was completed.
 
-Other profiles, words, leaderboards, voice discovery, audio,
+This experimental branch adds bounded CN `known-words` /
+`duolingo_get_known_words`. It first reads the current-course skills and
+`GET /2017-06-30/words-list/supported-courses`, rewriting only `zh` to
+`zh-CN` for the catalogue check. If the pair is listed, it POSTs one
+allowlisted `learned-lexemes` page for the current course. `sort_by` is
+`LEARNED_DATE` (default) or `ALPHABETICAL`. `--offset` / `offset` is the
+server `startIndex`. `--limit` / `limit` is 1–20, default 10. JSON keeps
+`text`, `translations`, `isNew`, `sort_by` and pagination metadata.
+Audio URLs are omitted. Null skill counts are sent as zero. Unsupported
+pairs fail before the vocabulary POST. Page metadata must be contiguous:
+`nextStartIndex` is either null at the reported end or exactly
+`offset + pageSize`, and it cannot exceed 10,000. SDK callers can also use
+`cn.learnedLexemeCount({language_abbr})` and `cn.learnedLexemes(query)`.
+The count call accepts only `language_abbr` and optional `username`.
+The live 19-tool `feat/cn-final-sprint` build does not include this tool.
+A 2026-12-30 live check covered one catalogue read, one skills read, one
+count POST and one single list page. Continuous multi-page traversal,
+before/after non-mutation of the two POSTs, and live skill-progress mapping
+remain pre-merge verification gates.
+
+Other profiles, leaderboards, voice discovery, audio,
 direct export, review history and course switching are unavailable in CN.
 The shared CLI marks international-only commands as Global only. Unsupported reads return an error. CN registers no
 MCP tool for them and has no session, course-switch or XP submission path.

@@ -55,3 +55,21 @@
 公开客户端明确使用 GET `/2017-06-30/friends/users/{self}/following?pageSize=5&viewerId={self}`（不是上游 SDK 的 2023 版本）。在用户明确授权研究本人账号可用功能的边界内，仅一次本人关注列表小页读取；HTTP 200，following 对象；users 数组、totalUsers 数字、cursor 字符串；样本非空且未超过 5 条，行中 userId/totalXp 数字、username/displayName 字符串、userScore 对象。没有记录任何第三方标识、用户名、姓名、XP 值或游标，也未查询任何第三方账号接口。
 
 可考虑原名 get_friends 的**本人关注列表有限首屏、非互关**替代：固定本人请求与 viewerId，不允许任意用户，严格白名单与长度、安全文本、分页上限；仅必要公开名称和服务器累计 XP（不是周/月 XP），不返回原始 ID、画像、关系隐私、userScore 未验证细节、原始游标，不推断好友关系。游标分页未实际验证，首屏必须显式标注覆盖范围与是否可继续，不能冒充完整列表；可在独立测试中验证客户端行为并在经授权的正常同一账号小页流程确认后扩展。排行榜周/月/联赛语义仍不成立；不进行其他人的账户查询或写入。此前“未探测”仅适用于早前阶段。
+
+## 2026-12-30 认证复核 · 实验词汇分支
+
+后续在固定 `https://www.duolingo.cn` 上完成已授权本人认证复核。只记录方法、路径类别、HTTP 状态和字段类型，不保留账户标识、词条、进度数值、指南 URL 或凭据。
+
+- `GET /2017-06-30/words-list/supported-courses` 返回 HTTP 200，且 `wordsListView.supportedCourses.en` 与 `wordsPracticeSession.supportedCourses.en` 均含 `zh-CN`。官方网页包在目录检查前将 `zh` 规范为 `zh-CN`。此前仅查找 `zh`/`zs` 的结论不再作为该语言对不受支持的依据。
+- 既有 2017 当前课程技能 GET 仍为 HTTP 200；`finishedLevels` 与 `finishedLessons` 为整数或 null。
+- `POST .../courses/{learning}/{from}/learned-lexemes/count` 与带 `sortBy=LEARNED_DATE` 或 `ALPHABETICAL` 的 `learned-lexemes` 查询均返回 HTTP 200。列表响应含 `learnedLexemes` 的 `text`、`translations`、`audioURL`、`isNew`，以及 `pagination` 的总数、页大小和前后索引。
+- 2023 `pathSectioned` 单元 `guidebook.url` GET 为 HTTP 200。将静态地址中的 `iOS` 换成 `web` 后，无认证读取返回含 `elements` 与 `resourcesToPrefetch` 的 JSON。本实验分支只记录该只读证据，不新增指南工具，也不向 CDN 转发 CN 凭据。
+
+这些结果只支持独立实验分支上的有界词汇读取。`feat/cn-final-sprint` 与 `main` 上的直播 19 工具服务保持不变。练习 POST、会话创建和切课仍不在范围内。
+
+已证实与仍待合并前复核的边界：官方 `duolingo.cn` 网页包将
+`learned-lexemes` 与 `learned-lexemes/count` 用作只读词汇查询。
+2026-12-30 的认证复核只覆盖目录 GET、当前课程技能 GET、一次计数 POST
+和一次单页列表 POST。连续多页遍历无缺口或重复、两次 POST 前后只读未突变、
+以及技能进度映射与官方页面一致，仍是明确的合并前现场核验门槛。
+本文不宣称这些门槛已经关闭。

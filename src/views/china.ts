@@ -1,4 +1,10 @@
 import type { ChinaProfile } from '../client/china.js';
+import { getClient } from '../client/duolingo.js';
+import type { LanguageQuery } from './language.js';
+
+type ChinaKnownWordsQuery = LanguageQuery & {
+  sort_by?: 'LEARNED_DATE' | 'ALPHABETICAL';
+};
 import { DuolingoClientError } from '../client/errors.js';
 import { literal as plainText, projection } from './china-format.js';
 import { target, languageCourses } from '../client/china-projections.js';
@@ -16,6 +22,24 @@ function bullet(key: string, value: unknown) {
     typeof value === 'string' ? plainText(value) : value,
   );
 }
+export async function chinaKnownWords(
+  opts: ChinaKnownWordsQuery,
+): Promise<View> {
+  const { cn } = getClient();
+  if (!cn) throw new DuolingoClientError('CN vocabulary requires CN.');
+  const { language_abbr, username, sort_by, offset, limit } = opts;
+  return projection(
+    'Learned vocabulary',
+    await cn.learnedLexemes({
+      language_abbr,
+      username,
+      sort_by,
+      offset,
+      limit,
+    }),
+  );
+}
+
 export async function chinaUser(
   cn: ChinaProfile,
   username?: string,
