@@ -1,5 +1,6 @@
 import {
   chinaLanguageCode,
+  finishHistoryWindow,
   historyWindow,
   parseHistory,
   pathMask,
@@ -273,8 +274,13 @@ export class ChinaProfile {
       64 * 1024,
     );
     checkBody(data);
+    if (data === null || typeof data !== 'object' || Array.isArray(data))
+      throw new DuolingoClientError(
+        'Invalid CN XP response body.',
+        'INVALID_BODY',
+      );
     checkEnvelope(data);
-    return parseHistory(data, this.#id, window);
+    return parseHistory(data, this.#id, finishHistoryWindow(window));
   }
 
   async coursePath(query: PathQuery = {}) {

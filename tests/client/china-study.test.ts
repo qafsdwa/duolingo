@@ -52,7 +52,7 @@ const requests: string[] = [];
 const create = axios.create.bind(axios);
 const base = 'https://www.duolingo.cn/2023-05-23/users/42';
 const mask =
-  'id,username,currentCourse{learningLanguage,fromLanguage,pathSectioned{index,debugName,status,completedUnits,totalUnits,type,units{unitIndex,teachingObjective}}}';
+  'id,username,currentCourse{learningLanguage,fromLanguage,pathSectioned{index,debugName,completedUnits,totalUnits,type,units{unitIndex,teachingObjective}}}';
 const adapter: AxiosAdapter = async (config) => {
   requests.push(config.url!);
   expect(config).toMatchObject({
@@ -133,13 +133,12 @@ it.each([
 });
 it.each([
   {},
-  { summaries: [] },
-  { summaries: Array(32).fill(row) },
+  { summaries: Array(33).fill(row) },
   { summaries: [row, row] },
   ...[
     { date: first + 1 },
     { date: first - 1 },
-    { date: now + 1 },
+    { date: Date.parse('2028-03-02') / 1000 },
     { date: first * 1000 },
     { date: 1.5 },
     { userId: '42' },
@@ -330,10 +329,66 @@ it('rejects malformed source and target codes even with a valid owner', async ()
     });
   }
 });
-it('keeps the query cutoff fixed when a response crosses UTC midnight', async () => {
+it('accepts same request when its response crosses UTC midnight', async () => {
   vi.mocked(Date.now).mockReturnValue((first - 1) * 1000);
   data = { summaries: [row] };
   const pending = cn().xpSummaries('2028-02-28');
   vi.mocked(Date.now).mockReturnValue(first * 1000);
-  await expect(pending).rejects.toThrow('out-of-range');
+  await expect(pending).resolves.toMatchObject({
+    end_date: start,
+    summaries: [{ utc_date: start }],
+  });
+});
+
+it('accepts an empty observed window without implying zero or row identity', async () => {
+  data = { summaries: [] };
+  expect(await cn().xpSummaries(start)).toMatchObject({
+    summaries: [],
+    row_identity_verified: false,
+  });
+  expect(await callTool(createServer(), xp, { start_date: start })).toContain(
+    'No summaries returned',
+  );
+});
+it.each([null, [], 4, true])(
+  'rejects nonobject XP payload %# without misclassifying as challenge',
+  async (body) => {
+    data = body;
+    await expect(cn().xpSummaries(start)).rejects.toMatchObject({
+      code: 'INVALID_BODY',
+    });
+  },
+);
+it.each(['\u009b31m', '\u001b', '\u007f', '\u202e', '\u2067'])(
+  'rejects unsafe text in CN path labels and objectives %#',
+  async (bad: string) => {
+    for (const body of [
+      path({ ...section, debugName: 'Intro' + bad }),
+      path({ ...section, type: 'type' + bad }),
+      path({
+        ...other,
+        units: [{ unitIndex: 19, teachingObjective: 'Soup' + bad }],
+      }),
+    ]) {
+      data = body;
+      await expect(cn().coursePath()).rejects.toMatchObject({
+        code: 'INVALID_FIELDS',
+      });
+    }
+  },
+);
+it('renders a blank objective as unknown without asserting an objective', async () => {
+  data = path({
+    ...other,
+    units: [{ unitIndex: 19, teachingObjective: '   ' }],
+  });
+  expect(
+    await callTool(createServer(), course, { section_index: 2 }),
+  ).toContain('unknown objective');
+});
+it('accepts a date key within the response UTC day even when the raw timestamp is later that day', async () => {
+  data = { summaries: [{ ...row, date: now + 1 }] };
+  await expect(cn().xpSummaries(start)).resolves.toMatchObject({
+    end_date: '2028-03-01',
+  });
 });

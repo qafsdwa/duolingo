@@ -183,8 +183,10 @@ export function buildProgram(options: CliOptions = {}): Command {
     )
     .action((start: string) => show(() => xpSummariesView(start)));
 
-  const index = (value: string) =>
-    /^(0|[1-9][0-9]*)$/.test(value) ? Number(value) : NaN;
+  const index = (value: string) => {
+    const parsed = /^(0|[1-9][0-9]*)$/.test(value) ? Number(value) : NaN;
+    return Number.isSafeInteger(parsed) ? parsed : NaN;
+  };
   program
     .command('course-path')
     .description('CN only: current sections or a page of reported units')

@@ -50,6 +50,7 @@ class OfflineSmoke(unittest.TestCase):
         self.assertIn("unknown objective", self.cli("course-path", "--section-index", "7", "-f", "markdown"))
         self.assertIsNone(json.loads(self.cli("xp-summaries", self.start))["summaries"][0]["dailyGoalXp"])
         self.cli("course-path", "--section-index", "1e2", status=1, count=0)
+        self.cli("course-path", "--section-index", "9007199254740993", status=1, count=0)
         self.cli("xp-summaries", "2000-01-01", status=1, count=0)
 
         for args in [("course-path",), ("xp-summaries", self.start)]:

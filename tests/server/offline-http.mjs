@@ -23,7 +23,7 @@ const midnight = now - ((now + 28800) % 86400);
 const skillsMask =
   'currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}';
 const fixtures = {
-  'currentCourse{learningLanguage,fromLanguage,pathSectioned{index,debugName,status,completedUnits,totalUnits,type,units{unitIndex,teachingObjective}}}':
+  'currentCourse{learningLanguage,fromLanguage,pathSectioned{index,debugName,completedUnits,totalUnits,type,units{unitIndex,teachingObjective}}}':
     {
       currentCourse: {
         learningLanguage: 'en',

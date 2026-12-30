@@ -1,7 +1,7 @@
 import { getClient } from '../client/duolingo.js';
 import { DuolingoClientError } from '../client/errors.js';
 import type { PathQuery } from '../client/china-study.js';
-import { plainText, type View } from './view.js';
+import { nonEmpty, plainText, type View } from './view.js';
 
 function profile() {
   const cn = getClient().cn;
@@ -18,6 +18,11 @@ export async function xpSummariesView(start: string): Promise<View> {
       [
         `# XP summaries · ${data.start_date} through ${data.end_date} (UTC, as of ${data.as_of_unix_seconds})`,
         data.coverage,
+        ...(data.summaries.length === 0
+          ? [
+              '- No summaries returned; missing days unknown, no row ID to verify.',
+            ]
+          : []),
         ...data.summaries.map(
           ({ utc_date, ...row }) =>
             `- ${utc_date} — ${Object.entries(row)
@@ -46,7 +51,7 @@ export async function coursePathView(query: PathQuery): Promise<View> {
               `Offset ${data.offset}, next offset ${data.next_offset ?? 'none'}`,
               ...data.units.map(
                 (u) =>
-                  `- Unit ${u.unitIndex} — ${plainText(u.teachingObjective) ?? 'unknown objective'}`,
+                  `- Unit ${u.unitIndex} — ${nonEmpty(plainText(u.teachingObjective)?.trim()) ?? 'unknown objective'}`,
               ),
             ]
           : []),

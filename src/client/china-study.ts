@@ -2,10 +2,15 @@ import { z } from 'zod';
 import { DuolingoAuthError, DuolingoClientError } from './errors.js';
 
 const count = z.number().int().nonnegative();
+// Prevent terminal sequences and direction-control spoofing in JSON/SDK
+// as well as Markdown. Permit ordinary line breaks only in objectives.
+const hasControls = (value: string) =>
+  /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value);
 const label = z
   .string()
   .max(128)
-  .regex(/^\S(?:.*\S)?$/);
+  .regex(/^\S(?:.*\S)?$/)
+  .refine((value) => !hasControls(value));
 export const chinaLanguageCode = z
   .string()
   .max(32)
@@ -16,7 +21,7 @@ function invalid(message: string): never {
 }
 
 export const pathMask =
-  'currentCourse{learningLanguage,fromLanguage,pathSectioned{index,debugName,status,completedUnits,totalUnits,type,units{unitIndex,teachingObjective}}}';
+  'currentCourse{learningLanguage,fromLanguage,pathSectioned{index,debugName,completedUnits,totalUnits,type,units{unitIndex,teachingObjective}}}';
 // Reject oversized arrays before validating each nested object.
 function boundedRows<T extends z.ZodType>(item: T, min: number, max: number) {
   return z.array(z.unknown()).min(min).max(max).pipe(z.array(item));
@@ -31,7 +36,11 @@ const section = z.object({
   units: boundedRows(
     z.object({
       unitIndex: count,
-      teachingObjective: z.string().max(512).nullable(),
+      teachingObjective: z
+        .string()
+        .max(512)
+        .refine((value) => !hasControls(value.replace(/[\t\r\n]/g, '')))
+        .nullable(),
     }),
     0,
     1024,
@@ -97,7 +106,7 @@ export function selectPath(
     ...pair,
     status_reported: false,
     coverage:
-      'Server order and counts only. Status absent. Current unit and mastery unknown.',
+      'Server order and counts only. Status not requested. Current unit and mastery unknown.',
   };
   const { section_index, offset = 0, limit = 10 } = query;
   if (section_index === undefined) return { ...base, sections };
@@ -128,7 +137,7 @@ const xpRow = z.object({
   shielded: z.boolean().optional(),
   streakProtected: z.boolean().optional(),
 });
-const xpResponse = z.object({ summaries: boundedRows(xpRow, 1, 31) });
+const xpResponse = z.object({ summaries: boundedRows(xpRow, 0, 32) });
 export const startDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -152,24 +161,29 @@ export function historyWindow(start: string) {
   return { start_date: start, end_date: end, as_of_unix_seconds: now };
 }
 
+// Evaluate the UTC date bounds at response time; raw timestamps are date keys, not event instants.
+export function finishHistoryWindow(window: ReturnType<typeof historyWindow>) {
+  const now = Math.max(
+    window.as_of_unix_seconds,
+    Math.floor(Date.now() / 1000),
+  );
+  return { ...window, end_date: utcDay(now), as_of_unix_seconds: now };
+}
+
 export function parseHistory(
   body: unknown,
   id: number,
   window: ReturnType<typeof historyWindow>,
 ) {
   const parsed = xpResponse.safeParse(body);
-  if (!parsed.success) invalid('Missing, empty or invalid CN XP summaries.');
+  if (!parsed.success) invalid('Missing or invalid CN XP summaries.');
   const dates = new Set<string>();
   const summaries = parsed.data.summaries
     .map(({ userId, ...row }) => {
       if (userId !== id)
         throw new DuolingoAuthError('CN XP identity mismatch.', 'IDENTITY');
       const day = utcDay(row.date);
-      if (
-        day < window.start_date ||
-        row.date > window.as_of_unix_seconds ||
-        dates.has(day)
-      )
+      if (day < window.start_date || day > window.end_date || dates.has(day))
         invalid('Duplicate or out-of-range CN XP date.');
       dates.add(day);
       return { ...row, utc_date: day };
@@ -179,6 +193,7 @@ export function parseHistory(
     ...window,
     coverage:
       'Returned account summaries only. UTC date keys, Unix seconds. Missing days and nulls unknown. Retention, day boundaries and totalSessionTime unit unverified.',
+    row_identity_verified: summaries.length > 0,
     summaries,
   };
 }

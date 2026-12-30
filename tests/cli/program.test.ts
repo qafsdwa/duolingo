@@ -435,6 +435,9 @@ it('rejects non-decimal CLI indices through SDK validation', async () => {
   const coursePath = vi.fn().mockRejectedValue(new Error('invalid'));
   mockClient({ cn: { coursePath } });
   expect(await run('course-path', '--section-index', '0x7')).toBe(1);
+  expect(await run('course-path', '--section-index', '9007199254740993')).toBe(
+    1,
+  );
   expect(coursePath).toHaveBeenCalledWith(
     expect.objectContaining({ section_index: NaN }),
   );
