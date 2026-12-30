@@ -1,6 +1,7 @@
 """Run from the repo root after build. Requires only Python's standard library."""
 
 import base64
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,9 @@ class OfflineSmoke(unittest.TestCase):
         home = tempfile.TemporaryDirectory(dir="node_modules")
         self.addCleanup(home.cleanup)
         self.home = Path(home.name).resolve()
+        self.start = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
         self.env = dict(
+            START_DATE=self.start,
             HOME=str(self.home), USERPROFILE=str(self.home), PATH=os.environ["PATH"],
             DUOLINGO_USERNAME="fixture", DUOLINGO_JWT=token("42"), DUOLINGO_REGION="cn",
         )
@@ -42,6 +45,18 @@ class OfflineSmoke(unittest.TestCase):
             self.assertEqual(result.stdout, "")
             return result.stderr
         return result.stdout
+
+    def test_study(self):
+        self.assertIn("unknown objective", self.cli("course-path", "--section-index", "7", "-f", "markdown"))
+        self.assertIsNone(json.loads(self.cli("xp-summaries", self.start))["summaries"][0]["dailyGoalXp"])
+        self.cli("course-path", "--section-index", "1e2", status=1, count=0)
+        self.cli("xp-summaries", "2000-01-01", status=1, count=0)
+
+        for args in [("course-path",), ("xp-summaries", self.start)]:
+            self.assertIn("oversized", self.cli(*args, status=1, SCENARIO="oversized"))
+            self.assertIn("redirect", self.cli(*args, status=1, SCENARIO="redirect"))
+            self.assertIn("429", self.cli(*args, status=1, SCENARIO="throttled"))
+            self.assertIn("503", self.cli(*args, status=1, count=3, SCENARIO="failure"))
 
     def test_cli(self):
         self.assertEqual(json.loads(self.cli("currencies")), {"gems": 0, "lingots": 4})
@@ -145,7 +160,7 @@ class OfflineSmoke(unittest.TestCase):
 
     def run_stdio(self, cn):
         with subprocess.Popen(
-            [*self.command, "mcp"], env=dict(self.env, EXPECT_REQUESTS="11" if cn else "0"),
+            [*self.command, "mcp"], env=dict(self.env, EXPECT_REQUESTS="14" if cn else "0"),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True,
         ) as server:
@@ -184,7 +199,12 @@ class OfflineSmoke(unittest.TestCase):
                     self.assertEqual([t["name"] for t in tools if not t["annotations"]["readOnlyHint"]],
                                      ["duolingo_switch_course"])
                     return
-                self.assertEqual(len(tools), 11)
+                self.assertEqual(len(tools), 13)
+                self.assertEqual(call("course_path")["sections"][0]["index"], 7)
+                self.assertIsNone(call("course_path", section_index=7)["units"][0]["teachingObjective"])
+                row = call("xp_summaries", start_date=self.start)["summaries"][0]
+                self.assertNotIn("userId", row)
+                self.assertEqual(row["gainedXp"], 0)
                 self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))
                 self.assertEqual(call("currencies"), {"gems": 0, "lingots": 4})
                 self.assertEqual([d["xp"] for d in call("calendar")["days"]], [7, 50])

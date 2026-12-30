@@ -511,11 +511,13 @@ it('discovers only CN reads and rejects extra routing inputs', async () => {
   const { client, cleanup } = await createMcpPair();
   try {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(11);
+    expect(tools).toHaveLength(13);
     for (const name of [
       'calendar',
       'currencies',
       'current_course_skills',
+      'course_path',
+      'xp_summaries',
       'learned_skills',
     ]) {
       expect(tools).toContainEqual(

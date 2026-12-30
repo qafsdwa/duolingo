@@ -423,3 +423,42 @@ it('renders CN current course skills from reported groups', async () => {
   expect(await run('current-course-skills')).toBe(0);
   expect(stdout).toContain('"skills": []');
 });
+
+it('rejects CN study commands on global', async () => {
+  mockClient();
+  expect(await run('course-path')).toBe(1);
+  expect(await run('xp-summaries', '2026-01-01')).toBe(1);
+  expect(stderr).toContain('require CN');
+});
+
+it('rejects non-decimal CLI indices through SDK validation', async () => {
+  const coursePath = vi.fn().mockRejectedValue(new Error('invalid'));
+  mockClient({ cn: { coursePath } });
+  expect(await run('course-path', '--section-index', '0x7')).toBe(1);
+  expect(coursePath).toHaveBeenCalledWith(
+    expect.objectContaining({ section_index: NaN }),
+  );
+});
+it('passes exact CN dates and section selectors to the SDK', async () => {
+  const coursePath = vi.fn().mockResolvedValue({ sections: [] });
+  const xpSummaries = vi.fn().mockResolvedValue({ summaries: [] });
+  mockClient({ cn: { coursePath, xpSummaries } });
+  expect(
+    await run(
+      'course-path',
+      '--section-index',
+      '7',
+      '--offset',
+      '0',
+      '--limit',
+      '2',
+    ),
+  ).toBe(0);
+  expect(coursePath).toHaveBeenCalledWith({
+    section_index: 7,
+    offset: 0,
+    limit: 2,
+  });
+  expect(await run('xp-summaries', '2026-01-01')).toBe(0);
+  expect(xpSummaries).toHaveBeenCalledWith('2026-01-01');
+});

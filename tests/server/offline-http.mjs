@@ -23,6 +23,23 @@ const midnight = now - ((now + 28800) % 86400);
 const skillsMask =
   'currentCourse{learningLanguage,fromLanguage,skills{id,name,finishedLevels,finishedLessons,levels}}';
 const fixtures = {
+  'currentCourse{learningLanguage,fromLanguage,pathSectioned{index,debugName,status,completedUnits,totalUnits,type,units{unitIndex,teachingObjective}}}':
+    {
+      currentCourse: {
+        learningLanguage: 'en',
+        fromLanguage: 'zh',
+        pathSectioned: [
+          {
+            index: 7,
+            debugName: 'First',
+            type: 'regular',
+            completedUnits: 0,
+            totalUnits: 1,
+            units: [{ unitIndex: 3, teachingObjective: null }],
+          },
+        ],
+      },
+    },
   [skillsMask]: {
     currentCourse: {
       learningLanguage: 'en',
@@ -85,6 +102,25 @@ https.request = (options, respond) => {
   let data = { ...identity };
   if (SCENARIO?.startsWith('global')) {
     if (hostname !== 'www.duolingo.com' || path !== '/users/fixture') fail();
+  } else if (path.includes('/xp_summaries')) {
+    if (
+      hostname !== 'www.duolingo.cn' ||
+      path !==
+        '/2023-05-23/users/42/xp_summaries?startDate=' + process.env.START_DATE
+    )
+      fail();
+    data = {
+      summaries: [
+        {
+          userId: 42,
+          date: now,
+          gainedXp: 0,
+          dailyGoalXp: null,
+          numSessions: 0,
+          totalSessionTime: null,
+        },
+      ],
+    };
   } else {
     const version = decodeURIComponent(path).endsWith(skillsMask)
       ? '2017-06-30'
@@ -127,6 +163,10 @@ https.request = (options, respond) => {
       if (SCENARIO === 'bad-hearts') data.health.hearts = '0';
       if (SCENARIO === 'wrong-id') data.id++;
       if (SCENARIO === 'wrong-name') data.username = 'different';
+      if (SCENARIO === 'oversized')
+        data.padding = 'x'.repeat(
+          path.includes('/xp_summaries') ? 65536 : 2097152,
+        );
       if (SCENARIO === 'missing') data = identity;
       if (statusCode !== 200) data = { echo: headers.Authorization };
       const res = Readable.from([Buffer.from(JSON.stringify(data))]);

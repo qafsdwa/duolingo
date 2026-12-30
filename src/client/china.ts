@@ -1,5 +1,16 @@
+import {
+  chinaLanguageCode,
+  historyWindow,
+  parseHistory,
+  pathMask,
+  pathSchema,
+  selectPath,
+  validatePathQuery,
+  type PathQuery,
+} from './china-study.js';
+export { chinaLanguageCode } from './china-study.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { AxiosInstance } from 'axios';
+import { isAxiosError, type AxiosInstance } from 'axios';
 import { z } from 'zod';
 import {
   DuolingoAuthError,
@@ -15,10 +26,6 @@ const text = z
   .string()
   .min(1)
   .regex(/^\S(?:.*\S)?$/);
-export const chinaLanguageCode = z
-  .string()
-  .max(32)
-  .regex(/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/);
 const identity = z.object({ id: count.positive(), username: text });
 const envelope = z.object({
   error: z.never().optional(),
@@ -74,6 +81,23 @@ const daily = z.object({
   xpGains: z.array(z.object({ time: count.max(9_999_999_999), xp: count })),
 });
 
+function checkBody(data: unknown) {
+  if (typeof data === 'string')
+    throw new DuolingoClientError(
+      'Invalid CN response body. Expected a profile object.',
+      'INVALID_BODY',
+    );
+  if (hasBlockScript(data)) throw new DuolingoCaptchaError();
+}
+function checkEnvelope(data: unknown) {
+  if (!envelope.safeParse(data).success) {
+    throw new DuolingoClientError(
+      'CN returned an error or challenge.',
+      'CHALLENGE',
+    );
+  }
+}
+
 // The subject selects a path only. Duolingo authenticates the bearer token.
 function subject(jwt: string): number {
   const invalid = new DuolingoAuthError('Invalid CN JWT or numeric subject.');
@@ -123,14 +147,30 @@ export class ChinaProfile {
     if (this.#pending.get(url) === pending) this.#pending.delete(url);
   }
 
-  #start(url: string): PendingRead {
+  #start(url: string, maxContentLength?: number): PendingRead {
     const controller = new AbortController();
     const { signal } = controller;
     const request = withRetries(
       () =>
-        this.#http.get<unknown>(url, {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
-        }),
+        this.#http
+          .get<unknown>(url, {
+            maxContentLength,
+            signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+          })
+          .catch((error: unknown) => {
+            // Axios reports a response limit without an HTTP status. Do not retry it as a reset.
+            if (
+              maxContentLength &&
+              isAxiosError(error) &&
+              !error.response &&
+              error.code === 'ERR_BAD_RESPONSE'
+            )
+              throw new DuolingoClientError(
+                'Invalid or oversized CN response.',
+                'INVALID_BODY',
+              );
+            throw error;
+          }),
       signal,
     )
       .then((response) => response.data)
@@ -145,10 +185,11 @@ export class ChinaProfile {
     return pending;
   }
 
-  #fetch(url: string) {
+  #fetch(url: string, maxContentLength?: number) {
     const caller = chinaCaller.getStore();
     caller?.throwIfAborted();
-    const pending = this.#pending.get(url) ?? this.#start(url);
+    const pending =
+      this.#pending.get(url) ?? this.#start(url, maxContentLength);
     pending.subscribers++;
     if (!caller) return pending.request;
     return new Promise<unknown>((resolve, reject) => {
@@ -173,13 +214,9 @@ export class ChinaProfile {
     const version = fields === skillsMask ? '2017-06-30' : '2023-05-23';
     const data = await this.#fetch(
       `https://www.duolingo.cn/${version}/users/${this.#id}?fields=id,username,${fields}`,
+      fields === pathMask ? 2 * 1024 * 1024 : undefined,
     );
-    if (typeof data === 'string')
-      throw new DuolingoClientError(
-        'Invalid CN response body. Expected a profile object.',
-        'INVALID_BODY',
-      );
-    if (hasBlockScript(data)) throw new DuolingoCaptchaError();
+    checkBody(data);
     const user = identity.safeParse(data);
     if (
       !user.success ||
@@ -191,12 +228,7 @@ export class ChinaProfile {
         'IDENTITY',
       );
     }
-    if (!envelope.safeParse(data).success) {
-      throw new DuolingoClientError(
-        'CN returned an error or challenge.',
-        'CHALLENGE',
-      );
-    }
+    checkEnvelope(data);
     const result = schema.safeParse(data);
     if (!result.success) {
       throw new DuolingoClientError(
@@ -232,6 +264,22 @@ export class ChinaProfile {
       'gems,lingots',
       z.object({ gems: count, lingots: count }),
     );
+  }
+
+  async xpSummaries(startDate: string) {
+    const window = historyWindow(startDate);
+    const data = await this.#fetch(
+      `https://www.duolingo.cn/2023-05-23/users/${this.#id}/xp_summaries?startDate=${window.start_date}`,
+      64 * 1024,
+    );
+    checkBody(data);
+    checkEnvelope(data);
+    return parseHistory(data, this.#id, window);
+  }
+
+  async coursePath(query: PathQuery = {}) {
+    const selection = validatePathQuery(query);
+    return selectPath(await this.#read(pathMask, pathSchema), selection);
   }
 
   dailyXp(username?: string) {

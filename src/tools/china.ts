@@ -1,3 +1,5 @@
+import { coursePathView, xpSummariesView } from '../views/china-study.js';
+import { pathFields, startDateSchema } from '../client/china-study.js';
 import { chinaCaller, chinaLanguageCode } from '../client/china.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -92,6 +94,36 @@ const queries = [
 ] as const;
 
 export function registerChinaTools(server: McpServer): void {
+  server.registerTool(
+    'duolingo_get_xp_summaries',
+    {
+      title: 'Recent CN XP summaries',
+      description:
+        'Read returned daily summaries for your CN account from start_date through today (UTC keys). Missing days and null values are unknown. No course or complete history guarantee.',
+      inputSchema: z.strictObject({
+        start_date: startDateSchema,
+        response_format: ResponseFormatSchema,
+      }),
+      annotations: READ_ONLY,
+    },
+    ({ start_date, response_format }, { signal }) =>
+      reply(() => xpSummariesView(start_date), response_format, signal),
+  );
+  server.registerTool(
+    'duolingo_get_course_path',
+    {
+      title: 'Current CN course path',
+      description:
+        'List reported sections for your current CN course. Supply section_index for a page of units and nullable objectives in server order. Status and current unit unknown.',
+      inputSchema: z.strictObject({
+        ...pathFields,
+        response_format: ResponseFormatSchema,
+      }),
+      annotations: READ_ONLY,
+    },
+    ({ response_format, ...query }, { signal }) =>
+      reply(() => coursePathView(query), response_format, signal),
+  );
   for (const [name, title, view] of queries) {
     server.registerTool(
       `duolingo_get_${name}`,
