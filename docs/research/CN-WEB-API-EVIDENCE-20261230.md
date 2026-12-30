@@ -31,3 +31,21 @@
 实际 `GET /2017-06-30/words-list/supported-courses` HTTP 200 返回 `wordsListView.supportedCourses` 与 `wordsPracticeSession.supportedCourses`，均为语言代码到字符串数组的映射。两张目录均存在英语项，但英语项中不含 zh 或 zs，且目录无 zh 或 zs 键。对获准的本人课程通过已发布 MCP 确认是中文来源、英语目标（仅核验语言代码，不记录具体账户学习数据）。无论该目录映射方向如何，该语言对均未在返回的词汇列表或练习支持目录中出现。这是更强的功能可用性反证，并非证明接口在所有地区/课程均不存在。不能据此强制调用该课程的词汇 POST 或绕过目录限制；当前中国区中文→英语词汇功能标为**目录未列支持，真实词汇响应未验证**。后续只有正常产品界面明确支持才重新评估。
 
 已尝试通过远程 Computer Use 获取本地已登录浏览器，但仅界面内浏览器可见，本地 Firefox 未暴露；打开正常词汇页面的尝试超时，未观察到实际浏览器词汇 POST。这份结论来自官方公开客户端和授权低频 GET 的真实目录数据，非 HAR。没有执行账号写操作或更改服务。
+
+## 09:19–09:25 Final Sprint · 追加取证
+
+基线：`3968f062d0070f343f03cb36f34e6a27f2918e1f`（13 工具 ChatGPT 目录及新增两项真实验收）；运行时保持已部署版本。隔离工作树 `feat/cn-final-sprint`。实际 Antigravity Gemini Neon High 使用 plan/sandbox 仅分析脱敏文本及静态公开接口，退出 0；另有独立源码契约审查。未将 Agent 静态分析等同实际接口验证。UTC 空 HOME 基线：15 文件 524/524，其中 live 守卫不计为真实网络, 未使用凭据。
+
+已复用公开 Web 客户端脚本，词汇 gate 方向已确认是 supportedCourses[normalize(learningLanguage)].includes(normalize(fromLanguage))；此前中文→英语未列目录。保持 learned-lexemes/count/practice POST 阻塞，不重复测试或绕过。真实本人 API 使用正常固定 `www.duolingo.cn` GET、禁止重定向/代理转发，间隔 ≥5 秒，严格响应上限与超时，仅记录结构/检验通过；原始账户字段值、标识、JWT 不记录。首次 Python 路径大投影未在 50 秒墙钟内返回，停止；随后标准项目 Axios 紧凑投影成功，不视为前者通过。
+
+| 接口与固定字段 | 实际证据 | 可实现边界 |
+|---|---|---|
+| GET `/2023-05-23/users/{self}?fields=id,username,currentCourse{learningLanguage,fromLanguage,pathSectioned{index,status,units{unitIndex,levels{id,state,type,subtype,finishedSessions,totalSessions,hasLevelReview,isInProgressSequence}}}}` | HTTP 200，双身份匹配，Section index 数字、units 数组；Unit unitIndex 数字、levels 数组；level id/state/type/subtype 字符串、finishedSessions/totalSessions 数字且样本一致、hasLevelReview/isInProgressSequence 布尔，id 唯一；返回存在唯一显式 active level。section.status **未返回**。 | 独立有界 Level 状态与当前坐标语义；返回全部显式 active 候选或歧义/未知（有界）；不能推断真实掌握、当前下一课的保证或锁定状态。Session 完成次数不能等同独立 Lesson 标识。单 Unit 局部分页，禁止整树输出。 |
+| GET `/2023-05-23/users/{self}?fields=id,username,animationEnabled,enableMicrophone,enableSoundEffects,enableSpeaker,emailWeeklyProgressReport,emailWeeklyReport` | HTTP 200，双身份验证，六字段均布尔。 | 仅本人部分设置；不等同旧 notify_comment，不返回邮箱/原始隐私配置；缺失/null 未知，不冒充设备权限。 |
+| GET `/users/{self}/streak-goal-current` | HTTP 200，hasActiveGoal 布尔，streakGoal 对象中 userId 字符串匹配本人，lastCompleteGoal 数字，checkpoints 数组（本次无元素结构证据），nextSelectedGoal 对象且 length/dayInterval/tier 数字。 | 本人目标报告，owner 必须匹配；不推测 checkpoints 元素、单位或奖励，不执行 separate PUT。inactive/null 无 owner 绑定须明确未证而拒绝/未知。 |
+| GET `/2023-05-23/users/{self}?fields=id,username,streak,streakData{currentStreak,longestStreak,previousStreak}` | HTTP 200，双身份验证；streak 数字，streakData 三对象中 length 数字，startDate/endDate 字符串。 | 直接报告可空/可缺失的字段；验证日期格式及范围，不以日期相减推断实际连续学习。 |
+| GET `/2023-05-23/shop-items` | HTTP 200，shopItems 非空；id/type/currencyType 字符串，price 数字且样本均非负安全整数，name/localizedDescription 可缺失或字符串，id 唯一。 | 目录元数据非个人库存或购买；仅白名单 id/type/name/price/currencyType，可选安全 description；不输出个人使用/购物字段、不推断可购买/库存/币种转换。目录分页仅本地快照、严格边界。 |
+
+独立研究：上游及公开客户端均无实际已验证的中文→英语词汇记录、语音目录/独立音频 URL、当前 Lesson ID、完整长期历史或语法契约；社会接口涉及第三方、真实访问和时间窗口未验证。公开客户端构造 XP summaries 的起点为当前 minus 365 days、以 UTC ISO 日期格式化；仅证明客户端请求意图，不证明保留期或全量覆盖。缓存 6 个公开 JS 中未发现 totalSessionTime 的直接使用/单位转换；保留原值及单位未知，不换算秒/分钟。TTS 证据来自会话挑战提供 URL，不能构造任意 CDN URL或创建练习会话。
+
+新增接口仍为**真实响应结构已验证、工具尚未实现**。后续要先实现最小严格投影与分页，独立测试和真实工具验证通过后才能升级系统。保持原 13 及 Global 21，拒绝不支持的语义及真实写操作。
