@@ -25,7 +25,7 @@ import {
   DuolingoClientError,
   toRequestError,
 } from './errors.js';
-import { parseRetryAfter, retryAfterMs, withRetries } from './retry.js';
+import { parseRetryAfter, retryAfterMs } from './retry.js';
 
 import {
   validate,
@@ -49,6 +49,15 @@ import {
   topicQuery,
   type TopicQuery,
 } from './china-projections.js';
+import {
+  chinaHttp,
+  chinaPendingKey,
+  chinaSend,
+  loadLearnedLexemeCount,
+  loadLearnedLexemes,
+  type ChinaVocabClient,
+  type VocabQuery,
+} from './china-vocab.js';
 
 const identity = z.object({ id: count.positive(), username: text });
 const envelope = z.object({
@@ -174,7 +183,12 @@ export class ChinaProfile {
     if (error.code === 'AUTH' || error.code === 'CHALLENGE') this.#halt = error;
   }
 
-  async #attempt(url: string, maxContentLength: number, signal: AbortSignal) {
+  async #attempt(
+    url: string,
+    maxContentLength: number,
+    signal: AbortSignal,
+    post?: unknown,
+  ) {
     this.#guard();
     let stopped: DuolingoClientError | undefined;
     const probe = new AbortController();
@@ -199,11 +213,17 @@ export class ChinaProfile {
         }),
     };
     try {
-      const { data, status, headers } = await this.#http.get<unknown>(url, {
+      const config = {
         transport,
         maxContentLength,
         signal: AbortSignal.any([signal, probe.signal]),
-      });
+      };
+      const { data, status, headers } = await chinaHttp(
+        this.#http,
+        url,
+        config,
+        post,
+      );
       if (
         status === 206 ||
         Object.keys(headers).some(
@@ -236,16 +256,20 @@ export class ChinaProfile {
     }
   }
 
-  #start(url: string, maxContentLength = 2 * 1024 * 1024): PendingRead {
+  #start(
+    key: string,
+    url: string,
+    maxContentLength = 2 * 1024 * 1024,
+    post?: unknown,
+  ): PendingRead {
     if (this.#pending.size >= 2)
       throw new DuolingoClientError('CN request capacity reached.', 'BUSY');
     const controller = new AbortController();
     const deadline = AbortSignal.timeout(10000);
     const signal = AbortSignal.any([controller.signal, deadline]);
-    const request = withRetries(
-      () => this.#attempt(url, maxContentLength, signal),
-      signal,
-    )
+    const send = () => this.#attempt(url, maxContentLength, signal, post);
+    // Vocabulary POSTs are queries, but they are still not retried.
+    const request = chinaSend(send, post, signal)
       .catch((error: unknown) => {
         if (deadline.aborted)
           throw new DuolingoClientError(
@@ -254,13 +278,13 @@ export class ChinaProfile {
           );
         throw toRequestError(error);
       })
-      .finally(() => this.#remove(url, pending));
+      .finally(() => this.#remove(key, pending));
     const pending: PendingRead = { controller, request, subscribers: 0 };
-    this.#pending.set(url, pending);
+    this.#pending.set(key, pending);
     return pending;
   }
 
-  #fetch(url: string, maxContentLength?: number) {
+  #fetch(url: string, maxContentLength?: number, post?: unknown) {
     const caller = chinaCaller.getStore();
     const cancelled = new DuolingoClientError(
       'CN request cancelled.',
@@ -268,8 +292,9 @@ export class ChinaProfile {
     );
     if (caller?.aborted) throw cancelled;
     this.#guard();
+    const key = chinaPendingKey(url, post);
     const pending =
-      this.#pending.get(url) ?? this.#start(url, maxContentLength);
+      this.#pending.get(key) ?? this.#start(key, url, maxContentLength, post);
     if (pending.subscribers >= 16)
       throw new DuolingoClientError('Too many CN subscribers.', 'BUSY');
     pending.subscribers++;
@@ -278,7 +303,7 @@ export class ChinaProfile {
       const cancel = () => {
         reject(cancelled);
         if (--pending.subscribers === 0) {
-          this.#remove(url, pending);
+          this.#remove(key, pending);
           pending.controller.abort();
         }
       };
@@ -431,6 +456,23 @@ export class ChinaProfile {
         filter,
       ),
     };
+  }
+
+  #vocab(): ChinaVocabClient {
+    return {
+      id: this.#id,
+      currentCourseSkills: (username) => this.currentCourseSkills(username),
+      get: (url, max) => this.#fetch(url, max),
+      post: (url, body, max) => this.#fetch(url, max, body),
+    };
+  }
+
+  learnedLexemeCount(query: VocabQuery) {
+    return loadLearnedLexemeCount(this.#vocab(), query);
+  }
+
+  learnedLexemes(query: VocabQuery) {
+    return loadLearnedLexemes(this.#vocab(), query);
   }
 
   async skillsPage(

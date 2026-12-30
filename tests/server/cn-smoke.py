@@ -151,7 +151,7 @@ class OfflineSmoke(unittest.TestCase):
         for sub in [None, 0, -1, 0.5, "04", "1/2", True, "9007199254740992"]:
             self.assertIn("subject", reject("user", DUOLINGO_JWT=token(sub)))
         self.assertIn("authenticated user", reject("user", "-u", "other"))
-        for args in [("known-words", "en"), ("leaderboard",), ("switch-course", "en"), ("voices",), ("audio-url", "sample")]:
+        for args in [("leaderboard",), ("switch-course", "en"), ("voices",), ("audio-url", "sample")]:
             self.assertIn("unsupported", reject(*args))
 
         for args in [
@@ -242,7 +242,7 @@ class OfflineSmoke(unittest.TestCase):
                     self.assertEqual([t["name"] for t in tools if not t["annotations"]["readOnlyHint"]],
                                      ["duolingo_switch_course"])
                     return
-                self.assertEqual(len(tools), 19)
+                self.assertEqual(len(tools), 20)
                 self.assertNotIn("duolingo_get_course_level_progress", [t["name"] for t in tools])
                 self.assertEqual(call("language_details", language_name="English")["courses"][0]["xp"], 0)
                 self.assertEqual(call("topics", language_abbr="en")["skills"][0][0]["name"], "Sample")

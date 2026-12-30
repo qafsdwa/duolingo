@@ -61,14 +61,15 @@ The default is `global` (`https://www.duolingo.com`). Only `cn` selects
 `https://www.duolingo.cn`. Other values fail. Use credentials for the selected
 site. There is no automatic region detection or fallback.
 
-The local CN candidate exposes **19 read-only tools**. The 13 previously
-accepted commands are `user`, `courses`, `languages`, `progress <abbr>`,
-`streak`, `xp`, `health`, `currencies`, `current-course-skills`,
-`learned-skills <abbr>`, `calendar`, `xp-summaries <YYYY-MM-DD>` and
-`course-path`. The six additions are `settings`,
-`streak-goal`, `language <name>`, `topics <abbr>`, `friends` and `shop`.
-Dot verified 19 of 20 candidate reads through isolated, read-only MCP,
-including shop after the empty-name fix.
+The live CN candidate on `feat/cn-final-sprint` exposes **19 read-only tools**.
+This experimental branch adds bounded `known-words <abbr>` as a 20th CN
+read. The 13 previously accepted commands are `user`, `courses`, `languages`,
+`progress <abbr>`, `streak`, `xp`, `health`, `currencies`,
+`current-course-skills`, `learned-skills <abbr>`, `calendar`,
+`xp-summaries <YYYY-MM-DD>` and `course-path`. The six additions are
+`settings`, `streak-goal`, `language <name>`, `topics <abbr>`, `friends`
+and `shop`. Dot verified 19 of 20 candidate reads through isolated,
+read-only MCP, including shop after the empty-name fix.
 
 Use `duolingo_get_course_path` (CLI `course-path`) to list the current course's
 sections. Pass a reported `section_index` (CLI `--section-index`) to see units
@@ -77,9 +78,11 @@ repeatedly timed out, even with fewer fields. The precise active Level and its
 session counts are unavailable. Completed units do not identify the next lesson.
 
 Local pages use `--offset` and `--limit` (1–20) for selected units,
-skills, topics, shop, calendar days, daily gains and optional language XP pages.
+skills, topics, shop, calendar days, daily gains, optional language XP pages
+and, on this experimental branch, known-word pages. CN `known-words` also
+accepts `--sort-by LEARNED_DATE|ALPHABETICAL`.
 Skill filters use reported finished levels only. Friends shows at most five following entries
-with cumulative XP. Shop reports catalogue prices. Missing, null and exactly empty names map to null. CN has no words,
+with cumulative XP. Shop reports catalogue prices. Missing, null and exactly empty names map to null. CN has no
 leaderboard, review history, TTS, direct export or course switch. No third-party profile queries.
 
 XP summaries use recent UTC date keys. Gaps, retention and duration units

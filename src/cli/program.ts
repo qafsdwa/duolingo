@@ -25,6 +25,7 @@ import {
   switchCourseView,
 } from '../views/account.js';
 import { coursePathView, xpSummariesView } from '../views/china-study.js';
+import { chinaKnownWords } from '../views/china.js';
 import { settingsView, userInfoView } from '../views/profile.js';
 import {
   calendarView,
@@ -43,7 +44,6 @@ import {
   learnedSkillsView,
   TOPIC_FILTERS,
   topicsView,
-  type LanguageQuery,
   type TopicFilter,
 } from '../views/language.js';
 import { toJson, type ResponseFormat, type View } from '../views/view.js';
@@ -81,7 +81,7 @@ export function buildProgram(options: CliOptions = {}): Command {
     .description(
       'Read your Duolingo data: profile, streak, XP, courses, topics, words and more,\n' +
         'and switch your active course.\n' +
-        'DUOLINGO_REGION=cn limits commands to user, courses, languages, progress, streak, xp, health, currencies, calendar, current-course-skills, learned-skills, xp-summaries, course-path, settings, streak-goal, friends, language, topics and shop.\n' +
+        'DUOLINGO_REGION=cn limits commands to user, courses, languages, progress, streak, xp, health, currencies, calendar, current-course-skills, learned-skills, known-words, xp-summaries, course-path, settings, streak-goal, friends, language, topics and shop.\n' +
         'Credentials: DUOLINGO_USERNAME and DUOLINGO_JWT, from the environment or\n' +
         '~/.config/duolingo/config (include DUOLINGO_REGION, KEY=VALUE, mode 0600).',
     )
@@ -296,29 +296,45 @@ export function buildProgram(options: CliOptions = {}): Command {
       show(() => topicsView({ language_abbr: abbr, ...opts })),
     );
 
-  const languageQueries: [
-    string,
-    string,
-    (opts: LanguageQuery) => Promise<View>,
-  ][] = [
-    ['known-words', 'Global only: Words learned', knownWordsView],
-    [
-      'learned-skills',
-      'Learned skills (CN: current course, finishedLevels > 0)',
-      learnedSkillsView,
-    ],
-  ];
-  for (const [name, description, view] of languageQueries) {
-    (name === 'learned-skills'
-      ? paged('learned-skills <abbr>')
-      : program.command(`${name} <abbr>`)
+  paged('known-words <abbr>')
+    .description(
+      "Words learned in a language (e.g. 'fr'). CN pages current-course lexemes",
     )
-      .description(`${description} in a language (e.g. 'fr')`)
-      .addOption(usernameOption())
-      .action((abbr: string, opts: UserOpts) =>
-        show(() => view({ language_abbr: abbr, ...opts })),
-      );
-  }
+    .addOption(usernameOption())
+    .addOption(
+      new Option(
+        '--sort-by <order>',
+        'CN only: LEARNED_DATE (default) or ALPHABETICAL',
+      ).choices(['LEARNED_DATE', 'ALPHABETICAL']),
+    )
+    .action(
+      (
+        abbr: string,
+        opts: UserOpts & { sortBy?: 'LEARNED_DATE' | 'ALPHABETICAL' },
+      ) => {
+        if (opts.sortBy && process.env.DUOLINGO_REGION !== 'cn')
+          throw new DuolingoClientError('Sort options require CN.');
+        return show(async () => {
+          const query = {
+            language_abbr: abbr,
+            ...opts,
+            sort_by: opts.sortBy,
+          };
+          if (process.env.DUOLINGO_REGION !== 'cn')
+            return knownWordsView(query);
+          return chinaKnownWords(query);
+        });
+      },
+    );
+
+  paged('learned-skills <abbr>')
+    .description(
+      "Learned skills (CN: current course, finishedLevels > 0) in a language (e.g. 'fr')",
+    )
+    .addOption(usernameOption())
+    .action((abbr: string, opts: UserOpts) =>
+      show(() => learnedSkillsView({ language_abbr: abbr, ...opts })),
+    );
 
   program
     .command('voices [abbr]')
