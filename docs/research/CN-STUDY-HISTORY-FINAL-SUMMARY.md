@@ -10,3 +10,9 @@
 - 词汇：真实支持目录未列中文→英语；服务端词汇 POST 未验证只读性及数据契约。保持不开放，不绕过。原 11 个 CN 及 Global 21 保持兼容。独立 feature branch，不合并 main，不发布包，不替换现有私有实例；后续发布须另行确认。
 
 详细报告：CN-STUDY-HISTORY-CANDIDATE.md、CN-STUDY-HISTORY-ANTIGRAVITY-REVIEW.md、CN-STUDY-HISTORY-ANTIGRAVITY-REMEDIATION.md、CN-STUDY-HISTORY-FINAL-QA.md。
+
+## 09:05 CST · 负责人批准升级后的实际部署
+
+负责人明确批准切换。使用精确验收归档 e04dc95（运行时源代码同 c5571ea），独立编译、8/8 离线协议组通过，Bun 1.5.0 frozen production install with scripts disabled。独立构建 MCP 目录恰为13个并均为 readOnlyHint。仅切换现有私有 Duolingo 专用隧道；原候选、保护配置、回滚命令保留，未公开端口或变更其他服务。新运行时状态 ready / healthy，实际命令校验一致。切换初次 ChatGPT 调用发生连接错误；独立生产依赖实例的 health 读取通过，随后 ChatGPT health、courses、current_course_skills 三项语义验证通过。
+
+**13 工具服务已上线，ChatGPT 工具发现仍显示 11。** 新增两项已经隔离实号通过，但尚未在刷新后的 ChatGPT 目录实际调用，不能宣称13/13 ChatGPT E2E。定时一次检查后如仍未发现，等待目录更新。未发布 npm 或合并 main。
