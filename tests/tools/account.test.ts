@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerAccountTools } from '../../src/tools/account.js';
 import * as duolingoModule from '../../src/client/duolingo.js';
@@ -165,6 +165,8 @@ describe('Account Tools', () => {
   let mockClient: Partial<DuolingoClient>;
 
   beforeEach(() => {
+    // Local noon makes the today/yesterday fixture independent of wall-clock hour.
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 30, 12).getTime());
     server = new McpServer({ name: 'test', version: '1.0.0' });
     mockClient = {
       getUserData: vi.fn().mockResolvedValue(MOCK_USER_DATA),
@@ -230,6 +232,10 @@ describe('Account Tools', () => {
     );
 
     registerAccountTools(server);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   // -------------------------------------------------------------------------

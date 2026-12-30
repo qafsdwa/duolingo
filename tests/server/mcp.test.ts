@@ -311,6 +311,8 @@ describe('MCP Server: tool execution via wire protocol', () => {
   let cleanup: () => Promise<void>;
 
   beforeEach(async () => {
+    // Freeze the host-calendar fixture at local noon in any TZ.
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 30, 12).getTime());
     vi.spyOn(duolingoModule, 'getClient').mockReturnValue({
       getUserData: vi.fn().mockResolvedValue(MOCK_USER_DATA),
       getUserDataById: vi.fn().mockResolvedValue({
