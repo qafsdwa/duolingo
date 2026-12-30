@@ -117,3 +117,31 @@
 和一次单页列表 POST。连续多页遍历无缺口或重复、两次 POST 前后只读未突变、
 以及技能进度映射与官方页面一致，仍是明确的合并前现场核验门槛。
 本文不宣称这些门槛已经关闭。
+
+## 23:14 终检：标准本人 GET 与替代数据源
+
+### 正式用户投影
+
+公开客户端 `app.js` 中 159445、431741、466170、467271–468700、470183–470680 的调用链确认正式本人 GET 及字段选择。经授权，仅执行一次固定中国区域名本人 GET，使用有限投影 `id,username,currentCourseId,learningLanguage,fromLanguage,plusDiscounts,shouldPreventMonetizationForSchoolsUser`，严格超时、64 KiB 上限、无代理/重定向/重试。HTTP 200、双身份匹配；id 为整数，username/currentCourseId/learningLanguage/fromLanguage 为字符串，plusDiscounts 为数组，shouldPreventMonetizationForSchoolsUser 为布尔值。不保存任何个人字段值。
+
+公开客户端的 practiceHubInfo 部分状态由本地 REFRESH_PRACTICE_HUB 生成，skippedLevelInfo 属于本地 UI 状态，均不在已确认的正式用户 GET 投影内。标准 GET 成功并不能证明官方词表实际展示资格、访问计数或完整路径派生状态。
+
+### 补充公开资源
+
+仅获取正常练习中心与设置、隐私页面明确引用的公开静态资源。无认证、未执行脚本。复查真实 count 触发链及合法替代来源。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| 2820-86e7fc64.js | acf403b6746c8f119a54d9ccaced3f40cff982887ee7881c055327f4494210ae |
+| settingsPage-e84d8568.js | bf61b485a4872229421f209a443ea4fd333516af3eb65b650c9aa08910345bce |
+| 6593-84d4f39a.js | 9fb135591d869c48afd941c28441de52e97b317bc6ba7c0609a948e298e38f3f |
+| 2837-0a97c589.js | 03f3a2f15b33c4c8aa4a1015da24f478cdc2499438770821423221e1fb734287 |
+| 8106-2450d00b.js | 23b2da0697c1dc18f6a18b71ff95e02c47d382692090aac64bf80586ef160254 |
+| 12-e3b3a191.js | 1b78323ee0130dcb844046b5f9be19bae5c65b3e4640aa74bee757cea5da32d0 |
+| 4769-5ca3b089.js | 8732c723bce4edfad5567ea84cb65e9488ab5ae2d3ad4a69b7868e8119b74db6 |
+| 7501-92fb0288.js | 1cbef9ec84d4b61de22bb1b29eafc7d81ecaf59179ad76905f61917157c69a5d |
+| 7668-f150ac20.js | fbaa9478f5e59524c6639169e5e5e197a08720c27f3ab81299e2dbd6da827317 |
+
+独立静态终检仅确认既有 count POST 封装，未找到上述页面资源中的实际发送调用点；首页读取已有计数，词表按已有计数决定分页。未发现能够绕开这些未获得状态而合规取得真实个人已学词的独立 GET。dictionaryHost 或课程指南不等同个人已学词。官方隐私页确认 [Data Vault](https://drive-thru.duolingo.com/) 是个人数据申请入口，[帮助文档](https://www.duolingo.com/help/9/delete-my-account-and-data)说明导出可能需最长30天，但这些公开资料不保证包含已学词明细。未提交数据申请。
+
+结论：继续 BLOCKED，不开放真实词汇 POST，不将课程词汇或合成数据冒充个人记录。仅当本人在正常网页中自然访问词表、能明确确认资格、参数和可观测业务状态，或官方导出确实提供合法个人词汇明细时，才重新评估。稳定19工具版本不受本项影响。
