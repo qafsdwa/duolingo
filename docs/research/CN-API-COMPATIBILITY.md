@@ -27,6 +27,30 @@ fail after the catalogue check and before any vocabulary POST. The experimental
 CN MCP surface is the previous 19 read-only tools plus
 `duolingo_get_known_words`. Global retains 21 tools.
 
+### Evidenced versus still-open live gates
+
+Already evidenced, and not expanded by this branch:
+
+- The official `duolingo.cn` web bundle uses `learned-lexemes` and
+  `learned-lexemes/count` as read-only vocabulary queries.
+- A 2026-12-30 authenticated live check returned HTTP 200 for the catalogue
+  GET, the current-course skills GET, one `learned-lexemes/count` POST, and
+  one single-page `learned-lexemes` POST. Response field types matched the
+  contracts in the table above. No personal values are retained here.
+
+Still an explicit pre-merge live verification gate. These items are **not**
+closed by the single-page check or by the offline tests:
+
+- Independent live verification of continuous multi-page traversal, confirming
+  that successive `startIndex` values advance without gaps or duplicates.
+- A before/after read-only non-mutation check across the two vocabulary POSTs.
+- A live skill-progress mapping check that the `progressedSkills` payload
+  matches the current-course skill counts actually used by the official page.
+
+Until those gates are independently verified, this remains an experimental
+branch. Do not treat the live 19-tool `feat/cn-final-sprint` or `main`
+surfaces as updated.
+
 2026-12-30 · `feat/cn-full-api` · 本地报告检查点 · 无真实请求
 
 **建议先做两件事。** 复用已验证的课程快照，按课程 ID 展示同一目标语的不同来源、XP 和当前状态。由 Dot 优先确认是否已有当前课程技能的 CN 结构证据。它同时决定 topics、learned-skills、进度计数和词汇查询的可行性。历史 XP 先评估已有响应覆盖的日期范围。此轮无需增加 POST、切课或重复测七个基础工具。

@@ -255,7 +255,7 @@ describe('CN vocabulary helpers', () => {
         offset: 0,
         limit: 1,
       }),
-    ).toThrow('did not advance');
+    ).toThrow('skipped or overlapped');
     expect(() =>
       projectLearnedLexemes(
         {
@@ -266,6 +266,177 @@ describe('CN vocabulary helpers', () => {
         { sortBy: 'LEARNED_DATE', offset: 0, limit: 1 },
       ),
     ).toThrow('invalid CN fields');
+  });
+
+  it('rejects skipped items, premature termination and inconsistent cursors', () => {
+    const course = { ...pair, skills: [[skill]] };
+    const sample = (
+      items: number,
+      pagination: Record<string, number | null>,
+    ) => ({
+      learnedLexemes: Array.from({ length: items }, () => lexeme),
+      pagination,
+    });
+    expect(() =>
+      projectLearnedLexemes(
+        sample(1, {
+          totalLexemes: 3,
+          requestedPageSize: 1,
+          pageSize: 1,
+          previousStartIndex: null,
+          nextStartIndex: 2,
+        }),
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 0, limit: 1 },
+      ),
+    ).toThrow('skipped or overlapped');
+    expect(() =>
+      projectLearnedLexemes(
+        sample(1, {
+          totalLexemes: 3,
+          requestedPageSize: 1,
+          pageSize: 1,
+          previousStartIndex: null,
+          nextStartIndex: null,
+        }),
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 0, limit: 1 },
+      ),
+    ).toThrow('ended before the reported total');
+    expect(() =>
+      projectLearnedLexemes(
+        sample(1, {
+          totalLexemes: 2,
+          requestedPageSize: 1,
+          pageSize: 1,
+          previousStartIndex: 0,
+          nextStartIndex: 1,
+        }),
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 0, limit: 1 },
+      ),
+    ).toThrow('Inconsistent CN vocabulary page');
+    expect(() =>
+      projectLearnedLexemes(
+        sample(1, {
+          totalLexemes: 3,
+          requestedPageSize: 1,
+          pageSize: 1,
+          previousStartIndex: null,
+          nextStartIndex: 2,
+        }),
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 1, limit: 1 },
+      ),
+    ).toThrow('Inconsistent CN vocabulary page');
+    expect(() =>
+      projectLearnedLexemes(
+        sample(2, {
+          totalLexemes: 2,
+          requestedPageSize: 2,
+          pageSize: 2,
+          previousStartIndex: null,
+          nextStartIndex: 2,
+        }),
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 0, limit: 2 },
+      ),
+    ).toThrow('ended before the reported total');
+    expect(
+      projectLearnedLexemes(
+        sample(1, {
+          totalLexemes: 2,
+          requestedPageSize: 1,
+          pageSize: 1,
+          previousStartIndex: 0,
+          nextStartIndex: null,
+        }),
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 1, limit: 1 },
+      ).next_offset,
+    ).toBeNull();
+    expect(() =>
+      projectLearnedLexemes(
+        {
+          learnedLexemes: [],
+          pagination: {
+            totalLexemes: 3,
+            requestedPageSize: 1,
+            pageSize: 0,
+            previousStartIndex: null,
+            nextStartIndex: 0,
+          },
+        },
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 0, limit: 1 },
+      ),
+    ).toThrow('did not advance');
+    expect(() =>
+      projectLearnedLexemes(
+        sample(2, {
+          totalLexemes: 1,
+          requestedPageSize: 2,
+          pageSize: 2,
+          previousStartIndex: null,
+          nextStartIndex: null,
+        }),
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 0, limit: 2 },
+      ),
+    ).toThrow('Inconsistent CN vocabulary page');
+  });
+
+  it('rejects next-page cursors beyond the offset bound or total', () => {
+    const course = { ...pair, skills: [[skill]] };
+    const items = Array.from({ length: 10 }, () => lexeme);
+    expect(() =>
+      projectLearnedLexemes(
+        {
+          learnedLexemes: items,
+          pagination: {
+            totalLexemes: 20_000,
+            requestedPageSize: 10,
+            pageSize: 10,
+            previousStartIndex: 9_980,
+            nextStartIndex: 10_001,
+          },
+        },
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 9_991, limit: 10 },
+      ),
+    ).toThrow('out of range');
+    expect(() =>
+      projectLearnedLexemes(
+        {
+          learnedLexemes: [lexeme],
+          pagination: {
+            totalLexemes: 3,
+            requestedPageSize: 1,
+            pageSize: 1,
+            previousStartIndex: null,
+            nextStartIndex: 4,
+          },
+        },
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 0, limit: 1 },
+      ),
+    ).toThrow('out of range');
+    expect(
+      projectLearnedLexemes(
+        {
+          learnedLexemes: items,
+          pagination: {
+            totalLexemes: 20_000,
+            requestedPageSize: 10,
+            pageSize: 10,
+            previousStartIndex: 9_980,
+            nextStartIndex: 10_000,
+          },
+        },
+        course,
+        { sortBy: 'LEARNED_DATE', offset: 9_990, limit: 10 },
+      ).next_offset,
+    ).toBe(10_000);
   });
 });
 
@@ -314,6 +485,30 @@ describe('CN learned vocabulary client', () => {
     await expect(
       cn().learnedLexemeCount({ language_abbr: 'en' }),
     ).resolves.toMatchObject({ lexemeCount: 2 });
+    await expect(
+      cn().learnedLexemeCount({
+        language_abbr: 'en',
+        offset: 0,
+      } as never),
+    ).rejects.toThrow('invalid CN fields');
+    await expect(
+      cn().learnedLexemeCount({
+        language_abbr: 'en',
+        limit: 10,
+      } as never),
+    ).rejects.toThrow('invalid CN fields');
+    await expect(
+      cn().learnedLexemeCount({
+        language_abbr: 'en',
+        sort_by: 'ALPHABETICAL',
+      } as never),
+    ).rejects.toThrow('invalid CN fields');
+    await expect(
+      cn().learnedLexemeCount({
+        language_abbr: 'en',
+        extra: true,
+      } as never),
+    ).rejects.toThrow('invalid CN fields');
     expect(calls.some((call) => call.method === 'post')).toBe(true);
     expect(calls.every((call) => call.url?.includes('www.duolingo.cn'))).toBe(
       true,
@@ -499,6 +694,14 @@ describe('CN vocabulary MCP and CLI', () => {
         await main(['known-words', 'en', '--sort-by', 'ALPHABETICAL']),
       ).toBe(1);
       expect(stderr.join('')).toContain('Sort options require CN');
+      vi.stubEnv('DUOLINGO_REGION', 'cn');
+      resetClient();
+      stderr.length = 0;
+      const marker = 'UNTRUSTED_SORT_VALUE_<script>';
+      expect(await main(['known-words', 'en', '--sort-by', marker])).toBe(1);
+      expect(stderr.join('')).toContain('LEARNED_DATE or ALPHABETICAL');
+      expect(stderr.join('')).not.toContain(marker);
+      expect(stderr.join('')).not.toContain('UNTRUSTED_SORT_VALUE');
     } finally {
       out.mockRestore();
       err.mockRestore();

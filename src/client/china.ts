@@ -56,6 +56,7 @@ import {
   loadLearnedLexemeCount,
   loadLearnedLexemes,
   type ChinaVocabClient,
+  type VocabCountQuery,
   type VocabQuery,
 } from './china-vocab.js';
 
@@ -467,7 +468,7 @@ export class ChinaProfile {
     };
   }
 
-  learnedLexemeCount(query: VocabQuery) {
+  learnedLexemeCount(query: VocabCountQuery) {
     return loadLearnedLexemeCount(this.#vocab(), query);
   }
 

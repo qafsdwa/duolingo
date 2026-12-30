@@ -97,6 +97,11 @@ export const vocabQuery = z.strictObject({
   ...pageFields,
 });
 export type VocabQuery = z.infer<typeof vocabQuery>;
+export const vocabCountQuery = z.strictObject({
+  language_abbr: chinaLanguageCode,
+  username: label.optional(),
+});
+export type VocabCountQuery = z.infer<typeof vocabCountQuery>;
 
 export const vocabPageFields = {
   sort_by: vocabSort
@@ -205,16 +210,7 @@ export function projectLearnedLexemes(
 ) {
   const parsed = validate(learnedLexemesResponse, body);
   const { learnedLexemes, pagination: page } = parsed;
-  if (
-    page.requestedPageSize !== query.limit ||
-    page.pageSize !== learnedLexemes.length ||
-    page.pageSize > query.limit
-  )
-    invalid('Inconsistent CN vocabulary page.');
-  if (query.offset > 0 && query.offset >= page.totalLexemes)
-    invalid('CN offset outside the selected rows.');
-  if (page.nextStartIndex !== null && page.nextStartIndex <= query.offset)
-    invalid('CN vocabulary page did not advance.');
+  assertContiguousVocabPage(page, learnedLexemes.length, query);
   return {
     learningLanguage: course.learningLanguage,
     fromLanguage: course.fromLanguage,
@@ -232,6 +228,49 @@ export function projectLearnedLexemes(
     coverage:
       'Current course learned lexemes only. Server page in the requested sort. Null skill counts were sent as zero. Translations and isNew are as reported. Audio URLs omitted. No mastery or complete-history claim.',
   };
+}
+
+const MAX_VOCAB_OFFSET = 10_000;
+
+function assertContiguousVocabPage(
+  page: z.infer<typeof pagination>,
+  learnedCount: number,
+  query: { offset: number; limit: number },
+) {
+  if (
+    page.requestedPageSize !== query.limit ||
+    page.pageSize !== learnedCount ||
+    page.pageSize > query.limit
+  )
+    invalid('Inconsistent CN vocabulary page.');
+  if (query.offset > 0 && query.offset >= page.totalLexemes)
+    invalid('CN offset outside the selected rows.');
+  const end = query.offset + page.pageSize;
+  if (end > page.totalLexemes) invalid('Inconsistent CN vocabulary page.');
+  if (query.offset === 0) {
+    if (page.previousStartIndex !== null)
+      invalid('Inconsistent CN vocabulary page.');
+  } else if (
+    page.previousStartIndex === null ||
+    page.previousStartIndex >= query.offset
+  )
+    invalid('Inconsistent CN vocabulary page.');
+  if (page.nextStartIndex === null) {
+    if (end < page.totalLexemes)
+      invalid('CN vocabulary page ended before the reported total.');
+    return;
+  }
+  if (end >= page.totalLexemes)
+    invalid('CN vocabulary page ended before the reported total.');
+  if (
+    page.nextStartIndex > MAX_VOCAB_OFFSET ||
+    page.nextStartIndex > page.totalLexemes
+  )
+    invalid('CN vocabulary next page is out of range.');
+  if (page.nextStartIndex !== end)
+    invalid('CN vocabulary page skipped or overlapped items.');
+  if (page.nextStartIndex <= query.offset)
+    invalid('CN vocabulary page did not advance.');
 }
 
 export function projectLexemeCount(body: unknown, course: Skills) {
@@ -278,12 +317,9 @@ async function vocabCourse(
 
 export async function loadLearnedLexemeCount(
   client: ChinaVocabClient,
-  query: VocabQuery,
+  query: VocabCountQuery,
 ) {
-  const { language_abbr, username } = validate(vocabQuery, {
-    language_abbr: query.language_abbr,
-    username: query.username,
-  });
+  const { language_abbr, username } = validate(vocabCountQuery, query);
   const course = await vocabCourse(client, language_abbr, username);
   const body = { progressedSkills: progressedSkills(course) };
   const url = learnedLexemesPath(
@@ -308,7 +344,7 @@ export async function loadLearnedLexemes(
     offset = 0,
     limit = 10,
   } = validate(vocabQuery, query);
-  if (offset > 10_000) invalid('Use a nonnegative integer offset.');
+  if (offset > MAX_VOCAB_OFFSET) invalid('Use a nonnegative integer offset.');
   const course = await vocabCourse(client, language_abbr, username);
   const body = {
     lastTotalLexemeCount: 0,

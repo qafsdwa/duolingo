@@ -149,9 +149,16 @@ allowlisted `learned-lexemes` page for the current course. `sort_by` is
 server `startIndex`. `--limit` / `limit` is 1–20, default 10. JSON keeps
 `text`, `translations`, `isNew`, `sort_by` and pagination metadata.
 Audio URLs are omitted. Null skill counts are sent as zero. Unsupported
-pairs fail before the vocabulary POST. SDK callers can also use
+pairs fail before the vocabulary POST. Page metadata must be contiguous:
+`nextStartIndex` is either null at the reported end or exactly
+`offset + pageSize`, and it cannot exceed 10,000. SDK callers can also use
 `cn.learnedLexemeCount({language_abbr})` and `cn.learnedLexemes(query)`.
+The count call accepts only `language_abbr` and optional `username`.
 The live 19-tool `feat/cn-final-sprint` build does not include this tool.
+A 2026-12-30 live check covered one catalogue read, one skills read, one
+count POST and one single list page. Continuous multi-page traversal,
+before/after non-mutation of the two POSTs, and live skill-progress mapping
+remain pre-merge verification gates.
 
 Other profiles, leaderboards, voice discovery, audio,
 direct export, review history and course switching are unavailable in CN.

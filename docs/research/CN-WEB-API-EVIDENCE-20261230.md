@@ -66,3 +66,10 @@
 - 2023 `pathSectioned` 单元 `guidebook.url` GET 为 HTTP 200。将静态地址中的 `iOS` 换成 `web` 后，无认证读取返回含 `elements` 与 `resourcesToPrefetch` 的 JSON。本实验分支只记录该只读证据，不新增指南工具，也不向 CDN 转发 CN 凭据。
 
 这些结果只支持独立实验分支上的有界词汇读取。`feat/cn-final-sprint` 与 `main` 上的直播 19 工具服务保持不变。练习 POST、会话创建和切课仍不在范围内。
+
+已证实与仍待合并前复核的边界：官方 `duolingo.cn` 网页包将
+`learned-lexemes` 与 `learned-lexemes/count` 用作只读词汇查询。
+2026-12-30 的认证复核只覆盖目录 GET、当前课程技能 GET、一次计数 POST
+和一次单页列表 POST。连续多页遍历无缺口或重复、两次 POST 前后只读未突变、
+以及技能进度映射与官方页面一致，仍是明确的合并前现场核验门槛。
+本文不宣称这些门槛已经关闭。

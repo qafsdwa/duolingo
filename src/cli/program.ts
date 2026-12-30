@@ -305,27 +305,27 @@ export function buildProgram(options: CliOptions = {}): Command {
       new Option(
         '--sort-by <order>',
         'CN only: LEARNED_DATE (default) or ALPHABETICAL',
-      ).choices(['LEARNED_DATE', 'ALPHABETICAL']),
+      ),
     )
-    .action(
-      (
-        abbr: string,
-        opts: UserOpts & { sortBy?: 'LEARNED_DATE' | 'ALPHABETICAL' },
-      ) => {
-        if (opts.sortBy && process.env.DUOLINGO_REGION !== 'cn')
-          throw new DuolingoClientError('Sort options require CN.');
-        return show(async () => {
-          const query = {
-            language_abbr: abbr,
-            ...opts,
-            sort_by: opts.sortBy,
-          };
-          if (process.env.DUOLINGO_REGION !== 'cn')
-            return knownWordsView(query);
-          return chinaKnownWords(query);
-        });
-      },
-    );
+    .action((abbr: string, opts: UserOpts & { sortBy?: string }) => {
+      if (opts.sortBy !== undefined && process.env.DUOLINGO_REGION !== 'cn')
+        throw new DuolingoClientError('Sort options require CN.');
+      if (
+        opts.sortBy !== undefined &&
+        opts.sortBy !== 'LEARNED_DATE' &&
+        opts.sortBy !== 'ALPHABETICAL'
+      )
+        throw new DuolingoClientError('Use LEARNED_DATE or ALPHABETICAL.');
+      return show(async () => {
+        const query = {
+          language_abbr: abbr,
+          ...opts,
+          sort_by: opts.sortBy as 'LEARNED_DATE' | 'ALPHABETICAL' | undefined,
+        };
+        if (process.env.DUOLINGO_REGION !== 'cn') return knownWordsView(query);
+        return chinaKnownWords(query);
+      });
+    });
 
   paged('learned-skills <abbr>')
     .description(
