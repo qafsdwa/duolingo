@@ -1,0 +1,1338 @@
+diff --git a/docs/research/CN-WORDS-OBSERVATION-20261231.md b/docs/research/CN-WORDS-OBSERVATION-20261231.md
+new file mode 100644
+index 0000000..28d33cd
+--- /dev/null
++++ b/docs/research/CN-WORDS-OBSERVATION-20261231.md
+@@ -0,0 +1,26 @@
++# CN vocabulary candidate, offline only
++
++This branch is based on 2cebe7a3. Do not deploy it as CN19.
++The normal website flow previously showed separate count and list requests.
++That observation establishes neither server-side read-only behavior nor a
++general rule for eligibility, ordering, pagination or prior visit state.
++No account data, request captures or research GET helper are included here.
++
++## Reproduction
++
++After building, run the following checks with an empty home and no credentials.
++
++- Run `npm run test:coverage` for the offline unit suite.
++- Run `python3 tests/server/cn-smoke.py` for CLI and MCP entry points.
++  The 20th CN tool is a blocked placeholder. A valid call must fail with
++  BLOCKED and leave the expected HTTP request count unchanged.
++- Run `node tests/server/count-audited-stdio.mjs` for the separate synthetic
++  server. It exposes only the fixture count and accepts no user snapshots.
++
++## Release decision
++
++Keep the 19-tool release at 7bff6a0. Before reconsidering count, establish
++original course identity, freshness, an independent ordered Level sequence,
++the eligible projection and the absence of business writes. List also needs
++independent evidence for prior visit state and pagination. Require real
++end-to-end acceptance separately. Do not replay either request to infer safety.
+diff --git a/eslint.config.js b/eslint.config.js
+index 12900bf..1b6a56e 100644
+--- a/eslint.config.js
++++ b/eslint.config.js
+@@ -33,7 +33,7 @@ export default defineConfig(
+             'tests/views/*.ts',
+           ],
+           defaultProject: './tsconfig.lint.json',
+-          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 21,
++          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 22,
+         },
+         tsconfigRootDir: import.meta.dirname,
+       },
+@@ -165,7 +165,7 @@ export default defineConfig(
+
+   // Standalone Node transport preload is JavaScript, outside the TS project.
+   {
+-    files: ['tests/server/offline-http.mjs'],
++    files: ['tests/server/offline-http.mjs', 'tests/server/count-audited-stdio.mjs'],
+     extends: [tseslint.configs.disableTypeChecked],
+   },
+
+diff --git a/src/client/china-count-input.ts b/src/client/china-count-input.ts
+new file mode 100644
+index 0000000..552d0e3
+--- /dev/null
++++ b/src/client/china-count-input.ts
+@@ -0,0 +1,129 @@
++import { isDeepStrictEqual } from 'node:util';
++import { z } from 'zod';
++import { validate, unique } from './china-pagination.js';
++import {
++  boundedRows,
++  count,
++  chinaLanguageCode,
++  invalid,
++  label,
++} from './china-study.js';
++import { compareChinaCount } from './china-count.js';
++
++// Offline only. Upstream must establish original-course provenance and
++// supply independent ordered Level IDs. Matching does not prove freshness.
++const clean = z.object({
++  error: z.never().optional(),
++  errors: z.never().optional(),
++});
++const course = z.object({
++  id: label,
++  learningLanguage: chinaLanguageCode,
++  fromLanguage: chinaLanguageCode,
++});
++const unit = z.object({
++  unitIndex: count,
++  levels: boundedRows(z.object({ id: label }), 1, 256),
++});
++const section = z.object({
++  index: count,
++  totalUnits: count,
++  completedUnits: count,
++  units: boundedRows(unit, 0, 1024),
++});
++const identity = clean.extend({ id: count.positive(), username: label });
++const summary = identity.extend({
++  currentCourse: course.extend({ pathSectioned: boundedRows(section, 1, 64) }),
++});
++const apiDiscount = z.object({
++  discountType: label,
++  isActivated: z.boolean(),
++  secondsUntilExpiration: count,
++});
++const inputSchema = z.strictObject({
++  subject: count.positive(),
++  username: label,
++  language: chinaLanguageCode,
++
++  // No browser state is imported. Only a fresh, non-debug reducer is modelled.
++  context: z.literal('fresh-no-debug'),
++  now: count,
++  catalogue: clean.extend({ wordsListView: z.unknown() }),
++  summary,
++  user: identity.extend({
++    currentCourseId: label,
++    learningLanguage: chinaLanguageCode,
++    fromLanguage: chinaLanguageCode,
++    plusDiscounts: boundedRows(apiDiscount, 0, 256),
++    currentCourse: course.extend({
++      pathSectioned: boundedRows(
++        section.extend({
++          units: boundedRows(
++            unit.extend({ levels: boundedRows(z.unknown(), 1, 256) }),
++            0,
++            1024,
++          ),
++        }),
++        1,
++        64,
++      ),
++    }),
++  }),
++});
++
++function checkSummary(input: z.infer<typeof inputSchema>) {
++  const { subject, username, user } = input;
++  const expected = input.summary;
++  for (const record of [user, expected]) {
++    if (
++      record.id !== subject ||
++      record.username.toLowerCase() !== username.toLowerCase()
++    )
++      invalid('CN count profile mismatch.');
++  }
++  // Keep IDs in order, dropping other Level details before comparison.
++  const projected = validate(summary, user);
++  const match = isDeepStrictEqual(
++    projected.currentCourse,
++    expected.currentCourse,
++  );
++  if (!match) invalid('CN path changed or incomplete.');
++  const sections = new Set<number>(),
++    units = new Set<number>();
++  for (const s of expected.currentCourse.pathSectioned) {
++    unique(sections, s.index);
++    if (s.totalUnits !== s.units.length || s.completedUnits > s.totalUnits)
++      invalid('CN section totals inconsistent.');
++    for (const u of s.units) unique(units, u.unitIndex);
++  }
++  return match;
++}
++
++// UPDATE_USER 293575, ee 255460, 17135.HR 689548. Evaluate at receipt,
++// without letting a fixture expire during validation or importing debug offers.
++export function compareFreshCount(input: unknown, fixture: unknown) {
++  const state = validate(inputSchema, input);
++  const orderedLevelIdsMatch = checkSummary(state);
++  const { user, subject, language, now, catalogue } = state;
++  const resolvedDiscounts = user.plusDiscounts.map(
++    ({ discountType, isActivated, secondsUntilExpiration }) => ({
++      discountType,
++      isActivated,
++      expirationTime:
++        secondsUntilExpiration > 0 ? now + 1000 * secondsUntilExpiration : 0,
++    }),
++  );
++  return compareChinaCount(
++    {
++      user,
++      subject,
++      language,
++      originalCourse: user.currentCourseId === user.currentCourse.id,
++      now,
++      catalogue,
++      resolvedDiscounts,
++      orderedLevelIdsMatch,
++    },
++    fixture,
++  );
++}
+diff --git a/src/client/china-count.ts b/src/client/china-count.ts
+new file mode 100644
+index 0000000..a029c5e
+--- /dev/null
++++ b/src/client/china-count.ts
+@@ -0,0 +1,175 @@
++// Internal offline count candidate. No discovery, credentials or HTTP.
++import { isDeepStrictEqual } from 'node:util';
++import { z } from 'zod';
++import { unique, validate } from './china-pagination.js';
++import {
++  boundedRows,
++  chinaLanguageCode,
++  count,
++  invalid,
++  label,
++} from './china-study.js';
++import { hasNypOffer, progressedSkills } from './china-words-page.js';
++import {
++  assertChinaVocabPost,
++  learnedLexemesPath,
++  lexemeCountResponse,
++  projectLexemeCount,
++  wordsListSupported,
++  progressedSkillsBody,
++} from './china-vocab.js';
++
++const level = z.object({
++  id: label,
++  type: label,
++  state: z.enum(['passed', 'legendary', 'active', 'locked', 'unit_test']),
++  finishedSessions: count,
++  pathLevelClientData: z.object({ skillId: label.optional() }).optional(),
++});
++const pair = {
++  learningLanguage: chinaLanguageCode,
++  fromLanguage: chinaLanguageCode,
++};
++const profile = z.object({
++  id: count.positive(),
++  currentCourseId: label,
++  ...pair,
++  currentCourse: z.object({
++    id: label,
++    ...pair,
++    pathSectioned: boundedRows(
++      z.object({ units: boundedRows(z.unknown(), 0, 1024) }),
++      1,
++      1024,
++    ),
++  }),
++});
++const unit = z.object({ levels: boundedRows(level, 1, 256) });
++type Unit = z.infer<typeof unit>;
++const evidence = z.object({
++  subject: count.positive(),
++  language: chinaLanguageCode,
++  originalCourse: z.literal(true),
++  orderedLevelIdsMatch: z.literal(true),
++  now: count,
++  catalogue: z.unknown(),
++  resolvedDiscounts: z.unknown(),
++  // Undefined means unknown. Null explicitly means no local skip.
++  skippedLevelId: label.nullable().optional(),
++  user: profile,
++});
++
++interface ActiveLevel {
++  unit: Unit;
++  index: number;
++  current: z.infer<typeof level>;
++}
++
++function scanUnit(
++  parsed: Unit,
++  seen: Set<string>,
++  active: ActiveLevel | undefined,
++) {
++  for (const [index, item] of parsed.levels.entries()) {
++    unique(seen, item.id);
++    // 23275.G and 84401.FG: a later unit_test contributes no skill.
++    if (item.state === 'unit_test' && (!active || active.unit === parsed))
++      invalid('CN unit test within unresolved progress.');
++    if (item.type === 'skill' && !item.pathLevelClientData?.skillId)
++      invalid('Missing CN skill.');
++    if (item.state === 'active') {
++      if (active || !['skill', 'story'].includes(item.type))
++        invalid('Ambiguous CN activity.');
++      active = { unit: parsed, index, current: item };
++    }
++  }
++  return active;
++}
++
++function readPath(
++  sections: z.infer<typeof profile>['currentCourse']['pathSectioned'],
++) {
++  const units: Unit[] = [];
++  const seen = new Set<string>();
++  let active: ActiveLevel | undefined;
++  for (const section of sections) {
++    if (units.length + section.units.length > 1024)
++      invalid('CN path too long.');
++    for (const row of section.units) {
++      const parsed = validate(unit, row);
++      units.push(parsed);
++      active = scanUnit(parsed, seen, active);
++    }
++  }
++  if (!active) invalid('No active CN level.');
++  return { units, active };
++}
++
++// 93540.HF: hiding inactive chests/gates cannot change the skill sequence.
++// For an unknown skip require an immediate stable successor even after hiding.
++// Never advance across a boundary or infer the duo_radio special transition.
++function stableSkills(
++  path: ReturnType<typeof readPath>,
++  skip: string | null | undefined,
++) {
++  const {
++    units,
++    active: { unit, index, current },
++  } = path;
++
++  const rows = progressedSkills(units);
++  if (!rows.length) invalid('No verified CN skills.');
++  if (skip !== undefined && skip !== current.id) return rows;
++  const next = unit.levels[index + 1];
++  if (next?.state !== 'locked' || !['skill', 'story'].includes(next.type))
++    invalid('Unresolved CN successor.');
++  // Zod produced fresh objects. No changes to the caller's snapshot.
++  current.state = 'passed';
++  next.state = 'active';
++  const advanced = progressedSkills(units);
++  if (skip === undefined && !isDeepStrictEqual(advanced, rows))
++    invalid('CN local skip changes count input.');
++  return advanced;
++}
++
++export function prepareChinaCount(input: unknown) {
++  const state = validate(evidence, input);
++  const { user, subject, language, catalogue, resolvedDiscounts, now } = state;
++  const course = user.currentCourse;
++  const { learningLanguage, fromLanguage } = course;
++  const sameCourse = user.id === subject && user.currentCourseId === course.id;
++  if (
++    !sameCourse ||
++    user.learningLanguage !== learningLanguage ||
++    user.fromLanguage !== fromLanguage ||
++    language !== learningLanguage
++  )
++    invalid('CN count identity or course mismatch.');
++  if (
++    !wordsListSupported(catalogue, learningLanguage, fromLanguage) ||
++    hasNypOffer(resolvedDiscounts, now)
++  )
++    invalid('CN count unavailable.');
++  const path = readPath(course.pathSectioned);
++  const body = { progressedSkills: stableSkills(path, state.skippedLevelId) };
++  const url = learnedLexemesPath(subject, learningLanguage, fromLanguage);
++  assertChinaVocabPost(url, body);
++  return { url, body, learningLanguage, fromLanguage };
++}
++
++// Bind a supplied offline answer to the exact expected request. Never call a
++// transport or substitute numberOfWords, visit history or pagination totals.
++export function compareChinaCount(input: unknown, fixture: unknown) {
++  const plan = prepareChinaCount(input);
++  const observed = validate(
++    z.strictObject({
++      url: z.string().max(256),
++      body: progressedSkillsBody,
++      response: lexemeCountResponse.strict(),
++    }),
++    fixture,
++  );
++  if (plan.url !== observed.url || !isDeepStrictEqual(plan.body, observed.body))
++    invalid('CN count request mismatch.');
++  return projectLexemeCount(observed.response, plan);
++}
+diff --git a/src/client/china-vocab.ts b/src/client/china-vocab.ts
+index cd34a7f..14b8b5b 100644
+--- a/src/client/china-vocab.ts
++++ b/src/client/china-vocab.ts
+@@ -247,7 +247,10 @@ function assertContiguousVocabPage(
+     invalid('CN vocabulary page did not advance.');
+ }
+
+-export function projectLexemeCount(body: unknown, course: Skills) {
++export function projectLexemeCount(
++  body: unknown,
++  course: Pick<Skills, 'learningLanguage' | 'fromLanguage'>,
++) {
+   const { lexemeCount } = validate(lexemeCountResponse, body);
+   return {
+     learningLanguage: course.learningLanguage,
+diff --git a/src/client/china-words-trace.ts b/src/client/china-words-trace.ts
+new file mode 100644
+index 0000000..559d728
+--- /dev/null
++++ b/src/client/china-words-trace.ts
+@@ -0,0 +1,78 @@
++// Offline comparison only. The two title counts describe the rendered UI,
++// not server cursor fields or a guarantee of unique lexemes.
++import { isDeepStrictEqual } from 'node:util';
++import { z } from 'zod';
++import { count, invalid } from './china-study.js';
++import { validate } from './china-pagination.js';
++import {
++  learnedLexemesBody,
++  lexemeCountResponse,
++  progressedSkillsBody,
++} from './china-vocab.js';
++import { wordsPage } from './china-words-page.js';
++
++const batch = z.strictObject({
++  query: z.strictObject({
++    limit: z.literal(50),
++    sortBy: z.literal('LEARNED_DATE'),
++    startIndex: count,
++  }),
++  body: learnedLexemesBody,
++  pagination: z.strictObject({
++    totalLexemes: count,
++    requestedPageSize: z.literal(50),
++    pageSize: z.literal(50),
++    previousStartIndex: count.nullable(),
++    nextStartIndex: count.nullable(),
++  }),
++  displayed: count,
++});
++const observation = z.strictObject({
++  countBody: progressedSkillsBody,
++  countResponse: lexemeCountResponse.strict(),
++  batches: z.tuple([batch, batch]),
++});
++
++// Requires separately resolved selectors. No defaulting missing evidence.
++// A match does not establish eligibility, freshness or POST safety.
++export function compareWebWordsPair(
++  state: Parameters<typeof wordsPage>[0],
++  input: unknown,
++) {
++  const trace = validate(observation, input);
++  const plan = wordsPage(state);
++  const total = trace.countResponse.lexemeCount;
++  if (total !== state.currentCount) invalid('CN web count mismatch.');
++  let loaded = 0;
++  let previous: number | null = null;
++  for (const { query, body, displayed, pagination } of trace.batches) {
++    const expected = plan(loaded, false);
++    if (
++      query.startIndex !== expected?.startIndex ||
++      displayed !== loaded + expected.limit ||
++      displayed > total
++    )
++      invalid('CN web batch mismatch.');
++    if (
++      pagination.totalLexemes !== total ||
++      pagination.previousStartIndex !== previous ||
++      pagination.nextStartIndex !== (displayed === total ? null : displayed)
++    )
++      invalid('CN web pagination mismatch.');
++    if (
++      body.lastTotalLexemeCount !== expected.lastTotalLexemeCount ||
++      !isDeepStrictEqual(body.progressedSkills, expected.progressedSkills)
++    )
++      invalid('CN web list inputs differ from resolved state.');
++    if (
++      !isDeepStrictEqual(
++        trace.countBody.progressedSkills,
++        expected.progressedSkills,
++      )
++    )
++      invalid('CN web count skills differ from resolved state.');
++    previous = loaded;
++    loaded = displayed;
++  }
++  return { displayed: loaded };
++}
+diff --git a/src/tools/china-offline-count.ts b/src/tools/china-offline-count.ts
+new file mode 100644
+index 0000000..82468f6
+--- /dev/null
++++ b/src/tools/china-offline-count.ts
+@@ -0,0 +1,43 @@
++// Isolated fixture server only. Never registered by createServer().
++import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
++import { z } from 'zod';
++import { compareFreshCount } from '../client/china-count-input.js';
++import { chinaLanguageCode } from '../client/china-study.js';
++
++export function registerOfflineCount(
++  server: McpServer,
++  snapshot: unknown,
++  fixture: unknown,
++) {
++  server.registerTool(
++    'cn_offline_lexeme_count',
++    {
++      description:
++        'Compare a synthetic course snapshot with a fixed offline count fixture. No live data.',
++      inputSchema: z.strictObject({ language_abbr: chinaLanguageCode }),
++      annotations: { readOnlyHint: true, openWorldHint: false },
++    },
++    ({ language_abbr }) => {
++      try {
++        const result = compareFreshCount(snapshot, fixture);
++        if (result.learningLanguage === language_abbr)
++          return {
++            content: [
++              {
++                type: 'text' as const,
++                text: JSON.stringify({ ...result, offline: true }),
++              },
++            ],
++          };
++      } catch {
++        // Do not leak any part of the snapshot or request.
++      }
++      return {
++        isError: true,
++        content: [
++          { type: 'text' as const, text: 'Offline count unavailable.' },
++        ],
++      };
++    },
++  );
++}
+diff --git a/tests/cli/config-file.test.ts b/tests/cli/config-file.test.ts
+index 28e7600..2f064e8 100644
+--- a/tests/cli/config-file.test.ts
++++ b/tests/cli/config-file.test.ts
+@@ -6,6 +6,7 @@ import {
+   chmodSync,
+   mkdtempSync,
+   rmSync,
++  statSync,
+   symlinkSync,
+   writeFileSync,
+ } from 'node:fs';
+@@ -151,11 +152,48 @@ describe('loadConfigFile', () => {
+     }).toThrow('config');
+   });
+
+-  it('rejects untrusted files and unreadable paths', () => {
++  it('rejects malformed paths instead of treating them as absent', () => {
++    expect(() => {
++      loadConfigFile(join(dir, 'bad\0path'));
++    }).toThrow('Cannot open config file.');
++  });
++
++  it('rejects a directory on every platform', () => {
+     expect(() => {
+       loadConfigFile(dir);
+     }).toThrow('config');
++  });
++
++  it('checks file trust according to platform capabilities', () => {
+     const path = writeConfig(full, 0o644);
++    if (process.platform === 'win32') {
++      // Windows chmod cannot express POSIX group/other permissions.
++      // Exercise the real Windows loader, then its POSIX policy with synthetic
++      // process identities. The native POSIX checks below still run on Unix.
++      expect(() => {
++        loadConfigFile(path);
++      }).not.toThrow();
++      try {
++        const stat = statSync(path);
++        expect(stat.mode & 0o077).not.toBe(0);
++        for (const uid of [stat.uid, stat.uid + 1]) {
++          vi.stubGlobal(
++            'process',
++            Object.create(process, {
++              platform: { value: 'linux' },
++              getuid: { value: () => uid },
++            }),
++          );
++          expect(() => {
++            loadConfigFile(path);
++          }).toThrow('Invalid or conflicting config');
++          vi.unstubAllGlobals();
++        }
++      } finally {
++        vi.unstubAllGlobals();
++      }
++      return;
++    }
+     expect(() => {
+       loadConfigFile(path);
+     }).toThrow('config');
+diff --git a/tests/client/china-count.test.ts b/tests/client/china-count.test.ts
+new file mode 100644
+index 0000000..f248620
+--- /dev/null
++++ b/tests/client/china-count.test.ts
+@@ -0,0 +1,407 @@
++import { compareFreshCount } from '../../src/client/china-count-input.js';
++import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
++import { it, expect } from 'vitest';
++import {
++  prepareChinaCount as plan,
++  compareChinaCount as compare,
++} from '../../src/client/china-count.js';
++import { registerOfflineCount } from '../../src/tools/china-offline-count.js';
++import { callResult } from '../helpers.js';
++
++const pair = { learningLanguage: 'en', fromLanguage: 'zh' };
++function row(
++  id: string,
++  state: string,
++  type = 'skill',
++  skillId = id,
++  finishedSessions = 0,
++) {
++  return {
++    id,
++    type,
++    state,
++    finishedSessions,
++    pathLevelClientData: type === 'skill' ? { skillId } : {},
++  };
++}
++const first = row('one', 'legendary', 'skill', 'a', 3);
++const current = row('now', 'active', 'skill', 'a', 1);
++const story = row('after', 'locked', 'story');
++function snapshot(levels = [current, story]) {
++  return {
++    subject: 42,
++    language: 'en',
++    originalCourse: true,
++    orderedLevelIdsMatch: true,
++    now: 10,
++    catalogue: { wordsListView: { supportedCourses: { en: ['zh-CN'] } } },
++    resolvedDiscounts: [],
++    user: {
++      id: 42,
++      currentCourseId: 'course',
++      ...pair,
++      currentCourse: {
++        id: 'course',
++        ...pair,
++        numberOfWords: 999,
++        pathSectioned: [
++          {
++            units: [
++              {
++                levels: [
++                  first,
++                  row('gate', 'passed', 'alphabet_gate'),
++                  row('reward', 'passed', 'chest'),
++                ],
++              },
++            ],
++          },
++          {
++            units: [
++              { levels: [row('two', 'passed', 'skill', 'b', 5), ...levels] },
++              { levels: [row('later', 'locked')] },
++            ],
++          },
++        ],
++      },
++    },
++  };
++}
++function skill(id: string, finishedSessions: number, finishedLevels = 1) {
++  return { skillId: { id }, finishedSessions, finishedLevels };
++}
++const body = { progressedSkills: [skill('a', 3), skill('b', 5)] };
++const url =
++  'https://www.duolingo.cn/2017-06-30/users/42/courses/en/zh/learned-lexemes/count';
++const fixture = { url, body, response: { lexemeCount: 17 } };
++it('flattens sections and keeps the first completed skill with inactive gates and chests', () => {
++  const input = snapshot(),
++    before = structuredClone(input);
++  expect(plan(input)).toEqual({ url, body, ...pair });
++  expect(compare(input, fixture)).toMatchObject({ ...pair, lexemeCount: 17 });
++  expect(input).toEqual(before);
++});
++it('includes the entire active unit before appending an active skill', () => {
++  const input = snapshot([row('new', 'active'), row('done', 'passed'), story]);
++  expect(
++    plan({ ...input, skippedLevelId: null }).body.progressedSkills,
++  ).toEqual([...body.progressedSkills, skill('done', 0), skill('new', 0, 0)]);
++  expect(() => plan(input)).toThrow();
++});
++it('only advances for a confirmed matching skip, without changing session counts', () => {
++  const input = snapshot([
++    row('now', 'active', 'skill', 'fresh', 2),
++    row('next', 'locked'),
++  ]);
++  expect(
++    plan({ ...input, skippedLevelId: 'now' }).body.progressedSkills,
++  ).toEqual([...body.progressedSkills, skill('fresh', 2), skill('next', 0, 0)]);
++  expect(
++    plan({ ...input, skippedLevelId: 'old' }).body.progressedSkills.at(-1),
++  ).toEqual(skill('fresh', 2, 0));
++  expect(() => plan(input)).toThrow();
++});
++it('handles an active story without inventing a skill', () => {
++  expect(plan(snapshot([row('s', 'active', 'story'), story])).body).toEqual(
++    body,
++  );
++});
++it.each(['alphabet_gate', 'chest', 'duo_radio', 'unknown'])(
++  'blocks active or ambiguous successor %s',
++  (type) => {
++    expect(() => plan(snapshot([row('x', 'active', type), story]))).toThrow();
++    expect(() => plan(snapshot([current, row('x', 'locked', type)]))).toThrow();
++  },
++);
++it.each(
++  [
++    [story],
++    [current],
++    [current, row('extra', 'active')],
++    [current, row('x', 'passed')],
++    [current, row('next', 'locked')],
++    [current, row('one', 'locked')],
++    [row('x', 'active', 'skill', '')],
++    [row('x', 'active', 'skill', 'x', -1)],
++    [row('x', 'mystery')],
++  ].map((levels) => ({ levels })),
++)('rejects malformed, ambiguous or boundary path %#', ({ levels }) => {
++  expect(() => plan(snapshot(levels))).toThrow();
++});
++it('rejects absent skill fields, empty progress and oversized paths', () => {
++  const s = snapshot();
++  const run = (levels: ReturnType<typeof row>[]) =>
++    plan({
++      ...s,
++      user: {
++        ...s.user,
++        currentCourse: {
++          ...s.user.currentCourse,
++          pathSectioned: [{ units: [{ levels }] }],
++        },
++      },
++    });
++  expect(() => run([{ ...current, pathLevelClientData: {} }, story])).toThrow();
++  expect(() => run([row('s', 'active', 'story'), story])).toThrow();
++  const u = { levels: [current, story] };
++  s.user.currentCourse.pathSectioned = [
++    { units: Array.from({ length: 1024 }, () => u) },
++    { units: [u] },
++  ].reverse();
++  expect(() => plan(s)).toThrow(/long/);
++});
++it('requires matching owner, course, supported pair and resolved eligibility', () => {
++  const s = snapshot();
++  for (const change of [
++    { subject: 7 },
++    { language: 'fr' },
++    { orderedLevelIdsMatch: false },
++    { originalCourse: false },
++    { catalogue: {} },
++    { catalogue: { wordsListView: { supportedCourses: {} } } },
++    { resolvedDiscounts: undefined },
++    {
++      resolvedDiscounts: [
++        {
++          discountType: 'NEW_YEARS_2027',
++          isActivated: false,
++          expirationTime: 12,
++        },
++      ],
++    },
++  ])
++    expect(() => plan({ ...s, ...change })).toThrow();
++  for (const change of [
++    { currentCourseId: 'other' },
++    { fromLanguage: 'fr' },
++    { learningLanguage: 'de' },
++  ])
++    expect(() => plan({ ...s, user: { ...s.user, ...change } })).toThrow();
++});
++it('rejects mismatched requests, list fields and invalid count results', () => {
++  for (const change of [
++    { url: url + '/list' },
++    { body: { progressedSkills: [...body.progressedSkills].reverse() } },
++    { body: { ...body, lastTotalLexemeCount: 0 } },
++    { response: { lexemeCount: -1 } },
++    { response: { numberOfWords: 17 } },
++    { response: { lexemeCount: 4, error: true } },
++  ])
++    expect(() => compare(snapshot(), { ...fixture, ...change })).toThrow();
++});
++async function invoke(language_abbr: string, input: unknown = fresh()) {
++  const server = new McpServer({ name: 'offline', version: '1' });
++  registerOfflineCount(server, input, fixture);
++  return callResult(server, 'cn_offline_lexeme_count', { language_abbr });
++}
++it('returns only the offline count projection over MCP and safely rejects invalid snapshots', async () => {
++  const result = await invoke('en');
++  expect(result.content).toEqual([
++    {
++      type: 'text',
++      text: JSON.stringify({ ...compare(snapshot(), fixture), offline: true }),
++    },
++  ]);
++  expect((await invoke('fr')).isError).toBe(true);
++  expect((await invoke('en', {})).isError).toBe(true);
++});
++it('accepts zero only from a valid count response and ignores unrelated historical values', () => {
++  const s = {
++    ...snapshot(),
++    lastTotalLexemeCount: 772,
++    practiceHubInfo: {},
++    currentCount: 99,
++  };
++  expect(
++    compare(s, { ...fixture, response: { lexemeCount: 0 } }).lexemeCount,
++  ).toBe(0);
++});
++it('requires verified skip state at a unit boundary', () => {
++  const s = snapshot([current]);
++  expect(plan({ ...s, skippedLevelId: null }).body).toEqual(body);
++  expect(() => plan({ ...s, skippedLevelId: 'now' })).toThrow();
++});
++it('rejects absent sections and a truncated path even with a flat fallback', () => {
++  const s = snapshot();
++  expect(() =>
++    plan({
++      ...s,
++      user: {
++        ...s.user,
++        currentCourse: {
++          ...s.user.currentCourse,
++          pathSectioned: [],
++          path: [{ levels: [current, story] }],
++        },
++      },
++    }),
++  ).toThrow();
++});
++function fresh() {
++  const { subject, language, now, catalogue, user } = snapshot();
++  const identity = { id: 42, username: 'Fixture' };
++  const summary = {
++    ...identity,
++    currentCourse: {
++      id: 'course',
++      ...pair,
++      pathSectioned: [
++        {
++          index: 0,
++          completedUnits: 1,
++          totalUnits: 1,
++          units: [
++            {
++              unitIndex: 0,
++              levels: [{ id: 'one' }, { id: 'gate' }, { id: 'reward' }],
++            },
++          ],
++        },
++        {
++          index: 1,
++          completedUnits: 0,
++          totalUnits: 2,
++          units: [
++            {
++              unitIndex: 1,
++              levels: [{ id: 'two' }, { id: 'now' }, { id: 'after' }],
++            },
++            { unitIndex: 2, levels: [{ id: 'later' }] },
++          ],
++        },
++      ],
++    },
++  };
++  let unitIndex = 0;
++  const pathSectioned = user.currentCourse.pathSectioned.map(
++    ({ units }, index) => ({
++      index,
++      totalUnits: units.length,
++      completedUnits: index === 0 ? 1 : 0,
++      units: units.map((u) => ({ ...u, unitIndex: unitIndex++ })),
++    }),
++  );
++  return {
++    subject,
++    language,
++    username: 'fixture',
++    context: 'fresh-no-debug',
++    now,
++    catalogue,
++    summary,
++    user: {
++      ...user,
++      ...identity,
++      plusDiscounts: [],
++      currentCourse: { ...user.currentCourse, pathSectioned },
++    },
++  };
++}
++it.each([
++  ['NEW_YEARS_2027', true, 1, false],
++  ['NEW_YEARS_2027', false, 0, false],
++  ['NEW_YEARS_2027', true, 0, true],
++  ['NEW_YEARS_2024_FAKE', true, 100, false],
++  ['OTHER', true, 20, true],
++  ['OTHER', true, Number.MAX_SAFE_INTEGER, false],
++  ['NEW_YEARS_2027', true, -1, false],
++] as const)(
++  'resolves raw offer %s (%s, %d) at receipt',
++  (discountType, isActivated, secondsUntilExpiration, ok) => {
++    const f = fresh();
++    const run = () =>
++      compareFreshCount(
++        {
++          ...f,
++          user: {
++            ...f.user,
++            plusDiscounts: [
++              { discountType, isActivated, secondsUntilExpiration },
++            ],
++          },
++        },
++        fixture,
++      );
++    if (ok) expect(run().lexemeCount).toBe(17);
++    else expect(run).toThrow();
++  },
++);
++it('requires separate matching summary and refuses overrides or missing eligibility', () => {
++  const f = fresh();
++  for (const delta of [
++    { subject: 1 },
++    { username: 'wrong' },
++    { context: 'browser' },
++    { summary: undefined },
++    { summary: { ...f.summary, id: 7 } },
++    { user: { ...f.user, plusDiscounts: undefined } },
++    { user: { ...f.user, error: 'blocked' } },
++    { catalogue: { ...f.catalogue, errors: [] } },
++    { resolvedDiscounts: [] },
++    { completePath: true },
++    { skippedLevelId: null },
++  ])
++    expect(() => compareFreshCount({ ...f, ...delta }, fixture)).toThrow();
++});
++it('refuses a missing section, reordered units and course changes', () => {
++  for (const change of ['drop', 'order', 'course']) {
++    const f = fresh(),
++      c = f.summary.currentCourse;
++    if (change === 'drop') c.pathSectioned.pop();
++    if (change === 'order') c.pathSectioned.at(-1)?.units.reverse();
++    if (change === 'course') c.id = 'other';
++    expect(() => compareFreshCount(f, fixture)).toThrow(/changed/);
++  }
++});
++it.each(['counts', 'completed', 'index', 'unit'])(
++  'rejects shared malformed metadata %s',
++  (mode) => {
++    const f = fresh();
++    for (const course of [f.user.currentCourse, f.summary.currentCourse]) {
++      const last = course.pathSectioned.at(-1);
++      if (!last) throw Error('fixture');
++      if (mode === 'counts') last.totalUnits++;
++      if (mode === 'completed') last.completedUnits = 10;
++      if (mode === 'index') last.index = 0;
++      if (mode === 'unit')
++        last.units.forEach((u) => {
++          u.unitIndex = 0;
++        });
++    }
++    expect(() => compareFreshCount(f, fixture)).toThrow();
++  },
++);
++it('catches a missing completed skill even if the unit, active level and resulting count request remain unchanged', () => {
++  const s = fresh();
++  const levels = s.user.currentCourse.pathSectioned[0]?.units[0]?.levels;
++  if (!levels) throw Error('fixture');
++  levels.push(row('repeated', 'passed', 'skill', 'a', 3));
++  expect(() => compareFreshCount(s, fixture)).toThrow(/changed/);
++  levels.pop();
++  s.summary.currentCourse.pathSectioned[0]?.units[0]?.levels.push({
++    id: 'repeated',
++  });
++  expect(() => compareFreshCount(s, fixture)).toThrow(/changed/);
++});
++it('refuses a reordered Level witness, a missing witness and manual provenance', () => {
++  const s = fresh();
++  const levels = s.summary.currentCourse.pathSectioned[0]?.units[0]?.levels;
++  if (!levels) throw Error('fixture');
++  levels.reverse();
++  expect(() => compareFreshCount(s, fixture)).toThrow(/changed/);
++  levels.length = 0;
++  expect(() => compareFreshCount(s, fixture)).toThrow();
++  expect(() =>
++    compareFreshCount({ ...fresh(), originalCourse: true }, fixture),
++  ).toThrow();
++});
++it('permits unit_test only strictly beyond the active unit', () => {
++  const s = fresh();
++  const later = s.user.currentCourse.pathSectioned[1]?.units[1]?.levels[0];
++  if (!later) throw Error('fixture');
++  later.state = 'unit_test';
++  expect(compareFreshCount(s, fixture).lexemeCount).toBe(17);
++  const test = row('ut', 'unit_test');
++  expect(() => plan(snapshot([test, current, story]))).toThrow(/unit test/);
++  expect(() => plan(snapshot([current, test]))).toThrow(/unit test/);
++});
+diff --git a/tests/client/china-vocab.test.ts b/tests/client/china-vocab.test.ts
+index 5e5ebf9..33607d3 100644
+--- a/tests/client/china-vocab.test.ts
++++ b/tests/client/china-vocab.test.ts
+@@ -1,3 +1,4 @@
++import { compareWebWordsPair } from '../../src/client/china-words-trace.js';
+ import {
+   hasNypOffer,
+   progressedSkills,
+@@ -779,3 +780,134 @@ describe('CN public web words page selectors', () => {
+     expect(() => hasNypOffer(undefined, 9)).toThrow();
+   });
+ });
++
++function webPairSample() {
++  const skills = () => [
++    { finishedLevels: 1, finishedSessions: 7, skillId: { id: 'synthetic' } },
++    { finishedLevels: 0, finishedSessions: 2, skillId: { id: 'other' } },
++  ];
++  const state = {
++    learningLanguage: 'en',
++    fromLanguage: 'zh',
++    catalogue: { wordsListView: { supportedCourses: { en: ['zh-CN'] } } },
++    hasActiveNYPDiscount: false,
++    currentCount: 123,
++    lastCountOnWordsList: 123,
++    resolvedPath: [
++      {
++        levels: [
++          {
++            type: 'skill',
++            state: 'passed',
++            finishedSessions: 7,
++            pathLevelClientData: { skillId: 'synthetic' },
++          },
++          {
++            type: 'skill',
++            state: 'active',
++            finishedSessions: 2,
++            pathLevelClientData: { skillId: 'other' },
++          },
++        ],
++      },
++    ],
++  };
++  const trace = {
++    countBody: { progressedSkills: skills() },
++    countResponse: { lexemeCount: 123 },
++    batches: [0, 50].map((startIndex) => ({
++      query: { limit: 50, sortBy: 'LEARNED_DATE', startIndex },
++      body: { lastTotalLexemeCount: 123, progressedSkills: skills() },
++      pagination: {
++        totalLexemes: 123,
++        requestedPageSize: 50,
++        pageSize: 50,
++        previousStartIndex: startIndex === 0 ? null : 0,
++        nextStartIndex: startIndex + 50,
++      },
++      displayed: startIndex + 50,
++    })),
++  };
++  return { state, trace };
++}
++
++describe('CN offline web words comparison', () => {
++  it('checks two rendered batches, without assuming the visit count always equals count', () => {
++    const { state, trace } = webPairSample();
++    expect(compareWebWordsPair(state, trace)).toEqual({
++      displayed: 100,
++    });
++    state.lastCountOnWordsList = 37;
++    for (const batch of trace.batches) batch.body.lastTotalLexemeCount = 37;
++    expect(compareWebWordsPair(state, trace).displayed).toBe(100);
++    trace.countBody.progressedSkills.reverse();
++    expect(() => compareWebWordsPair(state, trace)).toThrow('count skills');
++  });
++  it('rejects changed metadata, reordered skills and a false continuation', () => {
++    const { state, trace } = webPairSample();
++    const [first, second] = trace.batches;
++    for (const change of [
++      { totalLexemes: 124 },
++      { previousStartIndex: null },
++      { nextStartIndex: 99 },
++      { nextStartIndex: null },
++      { pageSize: 49 },
++      { requestedPageSize: 20 },
++    ]) {
++      expect(() =>
++        compareWebWordsPair(state, {
++          ...trace,
++          batches: [
++            first,
++            { ...second, pagination: { ...second!.pagination, ...change } },
++          ],
++        }),
++      ).toThrow();
++    }
++    second!.body.progressedSkills.reverse();
++    expect(() => compareWebWordsPair(state, trace)).toThrow('list inputs');
++    second!.body.progressedSkills.reverse();
++    trace.countResponse.lexemeCount = state.currentCount = 100;
++    for (const b of trace.batches) b.pagination.totalLexemes = 100;
++    expect(() => compareWebWordsPair(state, trace)).toThrow(
++      'pagination mismatch',
++    );
++    Object.assign(second!.pagination, { nextStartIndex: null });
++    expect(compareWebWordsPair(state, trace).displayed).toBe(100);
++  });
++  it('detects count drift, termination, overshoot, discontinuity and input changes', () => {
++    const { state, trace } = webPairSample();
++    for (const total of [0, 49]) {
++      expect(() =>
++        compareWebWordsPair(
++          { ...state, currentCount: total },
++          { ...trace, countResponse: { lexemeCount: total } },
++        ),
++      ).toThrow('batch mismatch');
++    }
++    expect(() =>
++      compareWebWordsPair({ ...state, currentCount: 124 }, trace),
++    ).toThrow('count mismatch');
++    const second = trace.batches[1]!;
++    for (const change of [
++      { query: { ...second.query, startIndex: 51 } },
++      { displayed: 99 },
++      { query: { ...second.query, limit: 20 } },
++      { query: { ...second.query, sortBy: 'ALPHABETICAL' } },
++      { body: { ...second.body, lastTotalLexemeCount: 0 } },
++      { body: { ...second.body, progressedSkills: [] } },
++    ])
++      expect(() =>
++        compareWebWordsPair(state, {
++          ...trace,
++          batches: [trace.batches[0], { ...second, ...change }],
++        }),
++      ).toThrow();
++    expect(() =>
++      compareWebWordsPair(state, { ...trace, countBody: second.body }),
++    ).toThrow();
++    expect(() =>
++      compareWebWordsPair(state, { ...trace, batches: [second] }),
++    ).toThrow();
++  });
++});
+diff --git a/tests/server/cn-smoke.py b/tests/server/cn-smoke.py
+index a0d5029..98cfc6f 100644
+--- a/tests/server/cn-smoke.py
++++ b/tests/server/cn-smoke.py
+@@ -4,8 +4,9 @@ import base64
+ from datetime import datetime, timedelta, timezone
+ import json
+ import os
+-from pathlib import Path
+ import select
++from pathlib import Path
++from concurrent.futures import ThreadPoolExecutor
+ import subprocess
+ import tempfile
+ import unittest
+@@ -30,6 +31,9 @@ class OfflineSmoke(unittest.TestCase):
+             DUOLINGO_USERNAME="fixture", DUOLINGO_JWT=token("42"), DUOLINGO_REGION="cn",
+         )
+
++        if os.name == "nt":
++            self.env["SystemRoot"] = os.environ["SystemRoot"]
++
+     def safe(self, text):
+         for marker in ["bearer", "authorization", "fixture.", "signature"]:
+             self.assertFalse(marker in text.lower(), "credential in output")
+@@ -228,8 +232,15 @@ class OfflineSmoke(unittest.TestCase):
+                 server.stdin.write(json.dumps(request) + "\n")
+                 server.stdin.flush()
+                 if number is not None:
+-                    self.assertTrue(select.select([server.stdout], [], [], 8)[0])
+-                    line = server.stdout.readline()
++                    if os.name == "nt":
++                        pool = ThreadPoolExecutor(max_workers=1)
++                        try:
++                            line = pool.submit(server.stdout.readline).result(timeout=8)
++                        finally:
++                            pool.shutdown(wait=False)
++                    else:
++                        self.assertTrue(select.select([server.stdout], [], [], 8)[0])
++                        line = server.stdout.readline()
+                     self.safe(line)
+                     reply = json.loads(line)
+                     self.assertEqual(reply["id"], number)
+@@ -259,6 +270,12 @@ class OfflineSmoke(unittest.TestCase):
+                 self.assertEqual(len(tools), 20)
+                 words = next(t for t in tools if t["name"] == "duolingo_get_known_words")
+                 self.assertIn("BLOCKED", words["description"])
++                blocked = send("tools/call", {
++                    "name": words["name"], "arguments": {"language_abbr": "en"},
++                }, 5)
++                self.assertTrue(blocked["isError"])
++                self.assertIn("BLOCKED", blocked["content"][0]["text"])
++                self.assertNotIn("cn_offline_lexeme_count", [t["name"] for t in tools])
+                 fields = words["inputSchema"]["properties"]
+                 self.assertEqual(fields["offset"]["maximum"], 10000)
+                 self.assertIn("server startIndex", fields["offset"]["description"])
+diff --git a/tests/server/count-audited-stdio.mjs b/tests/server/count-audited-stdio.mjs
+new file mode 100644
+index 0000000..27c22d0
+--- /dev/null
++++ b/tests/server/count-audited-stdio.mjs
+@@ -0,0 +1,138 @@
++// Run from the built candidate root. All test data are synthetic.
++import assert from "node:assert/strict";
++import { resolve } from "node:path";
++import { fileURLToPath, pathToFileURL } from "node:url";
++import { createRequire } from "node:module";
++const local = createRequire(resolve("package.json"));
++const sdk = (name) =>
++  import(
++    pathToFileURL(local.resolve("@modelcontextprotocol/sdk/" + name + ".js"))
++  );
++const name = "cn_offline_lexeme_count";
++if (process.argv[2] === "--fixture") {
++  const { McpServer } = await sdk("server/mcp");
++  const { StdioServerTransport } = await sdk("server/stdio");
++  const { registerOfflineCount } = await import(
++    pathToFileURL(resolve("dist/tools/china-offline-count.js"))
++  );
++  const server = new McpServer({ name: "offline-only", version: "1.0.0" });
++  const pair = { learningLanguage: "en", fromLanguage: "zh" };
++  const levels = [
++    {
++      id: "first",
++      state: "passed",
++      type: "skill",
++      finishedSessions: 2,
++      pathLevelClientData: { skillId: "same" },
++    },
++    {
++      id: "again",
++      state: "active",
++      type: "skill",
++      finishedSessions: 1,
++      pathLevelClientData: { skillId: "same" },
++    },
++    { id: "story", state: "locked", type: "story", finishedSessions: 0 },
++  ];
++  const snapshot = {
++    subject: 42,
++    language: "en",
++
++    context: "fresh-no-debug",
++    username: "fixture",
++    now: 1,
++    catalogue: { wordsListView: { supportedCourses: { en: ["zh-CN"] } } },
++    summary: {
++      id: 42,
++      username: "fixture",
++      currentCourse: {
++        id: "demo",
++        ...pair,
++        pathSectioned: [
++          {
++            index: 0,
++            totalUnits: 1,
++            completedUnits: 0,
++            units: [
++              {
++                unitIndex: 0,
++                levels: [{ id: "first" }, { id: "again" }, { id: "story" }],
++              },
++            ],
++          },
++        ],
++      },
++    },
++    user: {
++      username: "fixture",
++      plusDiscounts: [],
++      id: 42,
++      currentCourseId: "demo",
++      ...pair,
++      currentCourse: {
++        id: "demo",
++        ...pair,
++        numberOfWords: 88,
++        pathSectioned: [
++          {
++            index: 0,
++            totalUnits: 1,
++            completedUnits: 0,
++            units: [{ unitIndex: 0, levels }],
++          },
++        ],
++      },
++    },
++  };
++  registerOfflineCount(server, snapshot, {
++    url: "https://www.duolingo.cn/2017-06-30/users/42/courses/en/zh/learned-lexemes/count",
++    body: {
++      progressedSkills: [
++        { skillId: { id: "same" }, finishedLevels: 1, finishedSessions: 2 },
++      ],
++    },
++    response: { lexemeCount: 17 },
++  });
++  await server.connect(new StdioServerTransport());
++} else {
++  const { Client } = await sdk("client/index");
++  const { StdioClientTransport } = await sdk("client/stdio");
++  const client = new Client({ name: "offline-check", version: "1.0.0" });
++  try {
++    await client.connect(
++      new StdioClientTransport({
++        command: process.execPath,
++        args: [fileURLToPath(import.meta.url), "--fixture"],
++        env: { DUOLINGO_LIVE_TESTS: "0" },
++      }),
++    );
++    assert.deepEqual(
++      (await client.listTools()).tools.map((t) => t.name),
++      [name],
++    );
++    const call = (args) => client.callTool({ name, arguments: args });
++    const answer = JSON.parse(
++      (await call({ language_abbr: "en" })).content[0].text,
++    );
++    assert.equal(answer.lexemeCount, 17);
++    assert.equal(answer.offline, true);
++    assert.deepEqual(Object.keys(answer).sort(), [
++      "coverage",
++      "fromLanguage",
++      "learningLanguage",
++      "lexemeCount",
++      "offline",
++    ]);
++    for (const args of [
++      { language_abbr: "fr" },
++      { language_abbr: "en", lastTotalLexemeCount: 0 },
++      { language_abbr: "en", username: "other" },
++    ])
++      assert.equal((await call(args)).isError, true);
++    console.log(
++      "PASS: isolated offline stdio count, output allowlist, invalid requests, no list tool",
++    );
++  } finally {
++    await client.close();
++  }
++}
